@@ -1,0 +1,97 @@
+"""Single-agent baseline, OpenAI Agents SDK.
+
+Mirror of langgraph_single: the SDK's Runner executes tool calls until the
+agent produces a final text output, which the outer loop relays to the
+simulated user through session.respond().
+
+The SDK is pointed at the same OpenAI-compatible endpoint (vLLM or OpenAI)
+via a custom AsyncOpenAI client carrying the metered httpx client, so
+measurement is identical to the LangGraph runs.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+
+from agents import Agent, FunctionTool, ModelSettings, RunConfig as SDKRunConfig, Runner
+from agents.models.openai_chatcompletions import OpenAIChatCompletionsModel
+from openai import AsyncOpenAI
+
+from . import register
+from ..config import RunConfig
+from ..metrics import ServingMeter
+from ..tau_adapter import TauSession
+
+SYSTEM_PROMPT = (
+    "You are a customer service agent. Follow the domain policy below "
+    "exactly. Use the provided tools to look up and modify data. Only state "
+    "facts you have verified with tools. When you have nothing further to "
+    "do, reply to the user in plain text.\n\n# Domain policy\n\n{wiki}"
+)
+
+
+def _make_tools(session: TauSession) -> list[FunctionTool]:
+    tools = []
+    for info in session.tools_info:
+        fn = info["function"]
+        name = fn["name"]
+
+        async def _invoke(ctx, args_json: str, _name=name) -> str:
+            kwargs = json.loads(args_json) if args_json else {}
+            return session.call_tool(_name, kwargs)
+
+        tools.append(
+            FunctionTool(
+                name=name,
+                description=fn.get("description", ""),
+                params_json_schema=fn.get("parameters", {}),
+                on_invoke_tool=_invoke,
+                # tau-bench schemas are plain JSON schema, not strict-mode
+                strict_json_schema=False,
+            )
+        )
+    return tools
+
+
+@register("openai_sdk", "single")
+def solve(session: TauSession, cfg: RunConfig,
+          meters: dict[str, ServingMeter]) -> None:
+    asyncio.run(_solve_async(session, cfg, meters))
+
+
+async def _solve_async(session: TauSession, cfg: RunConfig,
+                       meters: dict[str, ServingMeter]) -> None:
+    spec = cfg.models["agent"]
+    meter = meters["agent"]
+    client = AsyncOpenAI(
+        base_url=spec.base_url,
+        api_key=spec.api_key,
+        http_client=meter.make_async_client(),
+    )
+    model = OpenAIChatCompletionsModel(model=spec.name, openai_client=client)
+    agent = Agent(
+        name="service_agent",
+        instructions=SYSTEM_PROMPT.format(wiki=session.wiki),
+        tools=_make_tools(session),
+        model=model,
+        model_settings=(ModelSettings(temperature=spec.temperature)
+                        if spec.temperature is not None else ModelSettings()),
+    )
+    run_config = SDKRunConfig(tracing_disabled=True)
+
+    conversation: list[dict] = [
+        {"role": "user", "content": session.initial_observation}
+    ]
+    while not session.done:
+        result = await Runner.run(
+            agent,
+            input=conversation,
+            max_turns=2 * cfg.max_turns + 10,
+            run_config=run_config,
+        )
+        reply = str(result.final_output)
+        user_reply, done = session.respond(reply)
+        if not done:
+            conversation = result.to_input_list()
+            conversation.append({"role": "user", "content": user_reply})

@@ -1,0 +1,91 @@
+# arch-harness
+
+Experimental harness for the INF-3981 master's thesis: single-agent versus
+multi-agent LLM architectures on multi-step tool-use tasks (tau-bench),
+implemented in LangGraph and the OpenAI Agents SDK, evaluated as a
+cost-quality frontier.
+
+## Design decisions
+
+**All agent actions go through `env.step`.** tau-bench scores an episode by
+comparing database state against ground truth. The `TauSession` adapter is
+the only path to the environment: framework tools are shims over
+`session.call_tool`, and user replies go through `session.respond`. This
+guarantees both frameworks interact with the benchmark identically.
+
+**Measurement at the serving layer.** Token counts and latency are captured
+by httpx event hooks on the HTTP client passed into each framework
+(`metrics.ServingMeter`). Numbers come from the vLLM/OpenAI response
+itself, not from LangGraph's or the SDK's self-reporting, so measurement is
+identical across frameworks. Requires non-streaming responses.
+
+**Cost is computed in analysis, not at runtime.** Episodes log raw token
+counts per call, per role, per model. Cost = tokens x pricing table, so the
+price-ratio assumption for the heterogeneous comparison can be swept
+without re-running experiments.
+
+**One YAML = one run.** Architecture, framework, model endpoints, task
+subset, trials, seed. vLLM and OpenAI both speak `/v1/chat/completions`, so
+switching between local and API models is a `base_url` change.
+
+## Setup
+
+```bash
+python -m venv .venv && source .venv/bin/activate
+pip install -e .
+export OPENAI_API_KEY=...   # for the tau-bench user simulator
+```
+
+Serving a local model on the GPU machine:
+
+```bash
+vllm serve Qwen/Qwen2.5-72B-Instruct --port 8000
+```
+
+## Running
+
+```bash
+python scripts/run.py configs/smoke_langgraph_single_retail.yaml
+python scripts/run.py configs/smoke_openai_sdk_single_retail.yaml
+```
+
+Output per run in `results/<run_name>/`: `config.yaml` (snapshot),
+`episodes.jsonl` (reward, termination reason, per-call tokens and latency,
+full trajectory), `summary.json` (success rate, mean cost, latency).
+
+## Layout
+
+```
+src/harness/
+  config.py         run configuration (YAML)
+  tau_adapter.py    TauSession: the env.step boundary
+  metrics.py        serving-layer token/latency capture
+  runner.py         trials loop, JSONL logging, summaries
+  architectures/    one solver per (framework, architecture)
+    langgraph_single.py
+    openai_sdk_single.py
+```
+
+## Status / next steps
+
+- [x] tau-bench adapter with turn caps and error isolation
+- [x] serving-layer metering
+- [x] single-agent baseline in both frameworks
+- [x] offline end-to-end test: scripted mock model replays ground-truth
+      actions through the full loop in both frameworks, reward 1.0
+      (`python tests/test_e2e_mock.py`, no API keys needed)
+- [ ] smoke test with real models: vLLM on the UiT GPU machines
+- [ ] multi-agent homogeneous architecture (both frameworks)
+- [ ] multi-agent heterogeneous (planner strong model, workers cheap model)
+- [ ] analysis notebook: cost-quality frontier, price-ratio sensitivity,
+      failure-type breakdown
+
+## Known caveats
+
+- The user simulator is an LLM (default `gpt-4o` via litellm) and needs an
+  API key even for fully local agent models. Its cost is logged separately
+  by tau-bench (`info.user_cost`) and is not part of the agent's budget.
+- Streaming responses bypass the metering hooks; keep `stream=False`.
+- The LangGraph tool shims pass explicit OpenAI schemas via
+  `bind_tools(session.tools_info)`; verify tool-call routing in the smoke
+  test.
