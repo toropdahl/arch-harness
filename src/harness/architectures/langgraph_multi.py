@@ -39,11 +39,6 @@ from .multi_common import (
 def _make_llm(cfg: RunConfig, role: str, meters: dict[str, ServingMeter]):
     """One ChatOpenAI per role, each with its own metered HTTP client.
 
-    - model spec: cfg.models[role] if defined, else the 'agent' spec
-      (homogeneous: one spec shared by all roles; heterogeneous: add
-      per-role specs in the YAML, no code change here)
-    - meter: registered into the shared `meters` dict under the role name,
-      so the runner logs supervisor/worker costs separately
     """
     from .langgraph_single import make_metered_llm
 

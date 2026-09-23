@@ -7,46 +7,92 @@ differences.
 
 Pattern: SUPERVISOR + TOOL-PARTITIONED WORKERS
   - supervisor: talks to the customer, holds the conversation, delegates.
-    Has NO domain tools, only delegation tools (one per worker).
-  - lookup worker: read-only tools (find_/get_/list_/calculate).
+    Has NO data tools, only the delegation tools (one per worker) plus
+    escalation and think.
+  - lookup worker: read-only tools (find_/get_/list_/search_/calculate).
   - transaction worker: state-changing tools (cancel_/modify_/exchange_/
-    return_/...). 
+    return_/book_/update_/send_).
   - workers are stateless per delegation: they receive one self-contained
     instruction, run their own tool loop, and return a text report.
+
+`scripts/tools/check_partition.py` verifies the partition against the live
+retail and airline environments.
 """
 
 from __future__ import annotations
 
-READ_PREFIXES = ("find_", "get_", "list_", "search_", "calculate", "think")
+READ_PREFIXES = ("find_", "get_", "list_", "search_", "calculate")
+WRITE_PREFIXES = ("cancel_", "exchange_", "modify_", "return_", "book_",
+                  "update_", "send_")
+SHARED_TOOLS = {"think"}                      # no-op scratchpad: every role
+ORCHESTRATOR_TOOLS = {"transfer_to_human_agents"}  # escalation: supervisor only
 
 # roles
 SUPERVISOR = "supervisor"
 LOOKUP = "lookup"
 TRANSACTION = "transaction"
 
+# extra partition groups (not roles: these are merged into role tool lists)
+SHARED = "shared"
+ORCHESTRATOR = "orchestrator"
+
 
 def partition_tools(tools_info: list[dict]) -> dict[str, list[dict]]:
-    """Split the domain's tool schemas between the two workers.
+    """Split the domain's tool schemas into four groups.
 
-    Read-only tools -> lookup worker; everything else (state-changing)
-    -> transaction worker. The transaction worker also gets read tools?
-    No: strict partition. It must ask the supervisor for any data it is
-    missing, which is part of what makes the architecture's coordination
-    cost visible. (Design choice worth revisiting after first results.)
+        lookup        read-only data access   -> lookup worker
+        transaction   state-changing          -> transaction worker
+        shared        no-op (think)           -> every role
+        orchestrator  escalation              -> supervisor
+
+    The lookup/transaction split is strict: the transaction worker gets no
+    read tools, so it must be told everything it needs by the supervisor.
+    That is deliberate — it is what makes the architecture's coordination
+    cost visible in the token counts. (Worth revisiting after first results.)
+
+    Both prefix lists are explicit and anything unrecognized raises, so a
+    future tau-bench version with new tool names fails loudly here rather
+    than silently handing a tool to the wrong specialist.
     """
-    parts: dict[str, list[dict]] = {LOOKUP: [], TRANSACTION: []}
+    groups: dict[str, list[dict]] = {
+        LOOKUP: [], TRANSACTION: [], SHARED: [], ORCHESTRATOR: []
+    }
+    unassigned = []
     for info in tools_info:
         name = info["function"]["name"]
-        if name.startswith(READ_PREFIXES):
-            parts[LOOKUP].append(info)
+        if name in SHARED_TOOLS:
+            groups[SHARED].append(info)
+        elif name in ORCHESTRATOR_TOOLS:
+            groups[ORCHESTRATOR].append(info)
+        elif name.startswith(READ_PREFIXES):
+            groups[LOOKUP].append(info)
+        elif name.startswith(WRITE_PREFIXES):
+            groups[TRANSACTION].append(info)
         else:
-            parts[TRANSACTION].append(info)
-    return parts
+            unassigned.append(name)
+    if unassigned:
+        raise ValueError(f"tools not covered by partition rules: {unassigned}")
+    return groups
+
+
+def tools_for_role(groups: dict[str, list[dict]], role: str) -> list[dict]:
+    """The domain tools one role may call.
+
+    The supervisor holds no data tools; it can only escalate and think.
+    Each worker holds its own half of the data tools, plus the shared ones.
+    """
+    if role == SUPERVISOR:
+        return groups[ORCHESTRATOR] + groups[SHARED]
+    if role in (LOOKUP, TRANSACTION):
+        return groups[role] + groups[SHARED]
+    raise ValueError(f"unknown role: {role!r}")
 
 
 SUPERVISOR_PROMPT = """You are a customer service supervisor. You talk to \
 the customer and you coordinate two specialist agents. You have no direct \
-access to the database; all lookups and changes go through your specialists.
+access to the customer database: every lookup and every change goes through \
+your specialists. Your own tools are only for escalating to a human agent \
+and for thinking out loud.
 
 Your specialists:
 - lookup agent: can read data (users, orders, products). Cannot change anything.
