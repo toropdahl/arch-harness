@@ -58,13 +58,44 @@ full trajectory), `summary.json` (success rate, mean cost, latency).
 ```
 src/harness/
   config.py         run configuration (YAML)
-  tau_adapter.py    TauSession: the env.step boundary
+  tau_adapter.py    TauSession: the env.step boundary, trajectory + delegation log
   metrics.py        serving-layer token/latency capture
   runner.py         trials loop, JSONL logging, summaries
   architectures/    one solver per (framework, architecture)
-    langgraph_single.py
-    openai_sdk_single.py
+    multi_common.py       roles, tool partition, role-specific policy slices,
+                          COORDINATION_PROTOCOL -- shared by both frameworks
+    langgraph_single.py   langgraph / single
+    langgraph_multi.py    langgraph / multi_homogeneous + multi_orchestrator_writes
+    openai_sdk_single.py  openai_sdk / single
+    openai_sdk_multi.py   openai_sdk / multi_homogeneous + multi_orchestrator_writes
+scripts/tools/
+  check_partition.py   partition is complete, disjoint, correctly placed
+  dump_wiki.py         write each domain policy out for reading
+  show_agents.py       what every agent sees (tools, policy, prompt), offline
+  render_transcript.py one episode as readable Markdown (--dry-run = free)
 ```
+
+## Architectures
+
+`single` is the baseline. The two multi-agent arms are a supervisor plus
+stateless tool-partitioned workers, and differ only in where write authority
+sits:
+
+| architecture | supervisor holds | workers |
+|---|---|---|
+| `multi_homogeneous` | no data tools | lookup (read) + transaction (write) |
+| `multi_orchestrator_writes` | the write tools | lookup (read) only |
+
+The tau-bench wiki is written in second person to a single customer-facing
+agent, so handing it verbatim to a worker makes the worker believe it is
+talking to a customer -- it then demands authentication using tools it does
+not have, and deadlocks. `policy_for_role` gives each role the slice that
+applies to it, and `COORDINATION_PROTOCOL` (shown to both sides of every
+hand-off) specifies the delegation and reporting contract.
+
+Coordination prompts are developed on the retail **dev** split (20 tasks, no
+overlap with test) via the `configs/dev_*.yaml` runs, and frozen before test
+evaluation.
 
 ## Status / next steps
 
@@ -74,9 +105,13 @@ src/harness/
 - [x] offline end-to-end test: scripted mock model replays ground-truth
       actions through the full loop in both frameworks, reward 1.0
       (`python tests/test_e2e_mock.py`, no API keys needed)
+- [x] multi-agent homogeneous architecture (both frameworks)
+- [x] multi-agent orchestrator-writes architecture (both frameworks)
+- [x] per-delegation logging, tau-bench reward-gate capture, user-simulator cost
+- [x] role-specific domain policy + shared coordination protocol
 - [ ] smoke test with real models: vLLM on the UiT GPU machines
-- [ ] multi-agent homogeneous architecture (both frameworks)
 - [ ] multi-agent heterogeneous (planner strong model, workers cheap model)
+- [ ] typed delegation parameters instead of a freeform instruction string
 - [ ] analysis notebook: cost-quality frontier, price-ratio sensitivity,
       failure-type breakdown
 
@@ -89,3 +124,16 @@ src/harness/
 - The LangGraph tool shims pass explicit OpenAI schemas via
   `bind_tools(session.tools_info)`; verify tool-call routing in the smoke
   test.
+- `episodes.jsonl` is opened in append mode, so re-running the same
+  `run_name` accumulates episodes from several code versions in one file.
+  Use a fresh `run_name` per experiment.
+- A model named in `models.*` with no entry in `pricing` is reported at cost
+  0 and flagged only in each episode's `unpriced_models`, not in the summary.
+- tau-bench replaces its action-reward info with output-reward info when a
+  task has required output strings, so `r_actions` is unavailable for those
+  37/115 retail test tasks.
+- The two frameworks express step budgets in different units: LangGraph
+  counts graph steps, the OpenAI SDK counts AI invocations. The worker budget
+  is translated so both allow the same number of LLM calls; the supervisor
+  budget is not, so the SDK supervisor gets roughly twice the LangGraph one.
+  Neither arm comes close to its cap in practice.
