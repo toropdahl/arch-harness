@@ -31,9 +31,12 @@ SYSTEM_PROMPT = (
 )
 
 
-def _make_tools(session: TauSession) -> list[FunctionTool]:
+def _make_tools(session: TauSession,
+                tools_info: list[dict] | None = None) -> list[FunctionTool]:
+    """Shims for the given tool schemas (default: all of the domain's).
+    Multi-agent solvers pass a subset so each worker only sees its own."""
     tools = []
-    for info in session.tools_info:
+    for info in (session.tools_info if tools_info is None else tools_info):
         fn = info["function"]
         name = fn["name"]
 

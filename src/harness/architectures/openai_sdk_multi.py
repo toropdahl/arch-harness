@@ -1,20 +1,225 @@
 """Multi-agent homogeneous, OpenAI Agents SDK.
 
 Mirror of langgraph_multi: supervisor + two stateless tool-partitioned
-workers, same prompts and partition from multi_common. The supervisor's
-delegation tools are FunctionTools whose handlers run a full worker
-episode via a nested Runner.run.
+workers, using the same prompts, the same tool partition and the same
+delegation-tool schemas from multi_common, so a difference in results
+between the frameworks cannot come from role design or wording.
+
+Shape of an episode (identical to the LangGraph version):
+
+    outer loop:
+        Runner.run(supervisor) until it produces a final text output
+            the supervisor's tools are the two delegation tools (plus
+            escalate/think); each delegation tool handler runs a nested
+            Runner.run on a worker and returns its report as the tool result
+        supervisor's text -> session.respond() -> user reply
+        repeat until the user stops or the turn cap is hit
+
+Agent.as_tool() would be the idiomatic SDK way to express delegation, but
+it generates its own tool name/description/parameter. We build the
+delegation tools from multi_common.DELEGATION_TOOLS instead so both
+frameworks show the model byte-identical tool definitions.
 """
 
 from __future__ import annotations
 
+import asyncio
+import json
+
+from agents import (
+    Agent,
+    FunctionTool,
+    ModelSettings,
+    RunConfig as SDKRunConfig,
+    Runner,
+)
+from agents.exceptions import MaxTurnsExceeded
+from agents.models.openai_chatcompletions import OpenAIChatCompletionsModel
+from openai import AsyncOpenAI
+
 from . import register
+from .openai_sdk_single import _make_tools
 from ..config import RunConfig
 from ..metrics import ServingMeter
 from ..tau_adapter import TauSession
+from .multi_common import (
+    DELEGATION_TOOLS,
+    LOOKUP,
+    MAX_WORKER_STEPS,
+    SUPERVISOR,
+    SUPERVISOR_PROMPT,
+    TRANSACTION,
+    WORKER_FOR_DELEGATION_TOOL,
+    WORKER_PROMPT,
+    partition_tools,
+    tools_for_role,
+)
+
+# The SDK counts "turns" = one AI invocation including its tool calls, where
+# LangGraph counts graph steps. A MAX_WORKER_STEPS tool-call budget is
+# MAX_WORKER_STEPS model calls plus the closing one, which is the same number
+# of LLM calls as langgraph_multi's WORKER_STEP_LIMIT of 2*N+1 graph steps.
+WORKER_MAX_TURNS = MAX_WORKER_STEPS + 1
+
+
+def _make_model(cfg: RunConfig, role: str,
+                meters: dict[str, ServingMeter]) -> OpenAIChatCompletionsModel:
+    """One model client per role, each with its own metered httpx client.
+
+    Homogeneous runs define only models.agent and every role falls back to
+    it; heterogeneous runs add per-role specs in the YAML with no code
+    change here. The meter is registered under the role name so the runner
+    logs supervisor/lookup/transaction token counts separately.
+    """
+    spec = cfg.models.get(role, cfg.models["agent"])
+    if role not in meters:
+        meters[role] = ServingMeter(role=role, model=spec.name)
+    client = AsyncOpenAI(
+        base_url=spec.base_url,
+        api_key=spec.api_key,
+        http_client=meters[role].make_async_client(),
+    )
+    return OpenAIChatCompletionsModel(model=spec.name, openai_client=client)
+
+
+def _settings(cfg: RunConfig, role: str) -> ModelSettings:
+    spec = cfg.models.get(role, cfg.models["agent"])
+    return (ModelSettings(temperature=spec.temperature)
+            if spec.temperature is not None else ModelSettings())
+
+
+def _make_worker_agent(role: str, session: TauSession,
+                       groups: dict[str, list[dict]], cfg: RunConfig,
+                       meters: dict[str, ServingMeter]) -> Agent:
+    """Build one worker: its slice of the domain tools + the worker prompt.
+
+    Built once per episode and reused across delegations. Statelessness
+    comes from starting each delegation with a fresh input list (see
+    _run_worker), not from rebuilding the agent.
+    """
+    return Agent(
+        name=f"{role}_agent",
+        instructions=WORKER_PROMPT.format(wiki=session.wiki),
+        tools=_make_tools(session, tools_for_role(groups, role)),
+        model=_make_model(cfg, role, meters),
+        model_settings=_settings(cfg, role),
+    )
+
+
+async def _run_worker(role: str, instruction: str, agent: Agent,
+                      run_config: SDKRunConfig) -> str:
+    """One stateless delegation: one instruction in, one text report out.
+
+    Failures are returned as text rather than raised, matching
+    langgraph_multi: a worker that loops or errors must not kill the
+    episode, so the supervisor reads the problem as a tool result and can
+    react, and the episode still reaches a real tau-bench reward instead of
+    being logged as agent_error with reward 0.
+    """
+    try:
+        result = await Runner.run(
+            agent,
+            input=[{"role": "user", "content": instruction}],
+            max_turns=WORKER_MAX_TURNS,
+            run_config=run_config,
+        )
+    except MaxTurnsExceeded:
+        return (f"Error: the {role} agent hit its {MAX_WORKER_STEPS}-step "
+                f"budget without finishing. Send a smaller instruction.")
+    except Exception as exc:  # noqa: BLE001 - reported, not swallowed
+        return f"Error: the {role} agent failed: {exc!r}"
+
+    return str(result.final_output)
+
+
+def _make_delegation_tools(worker_agents: dict[str, Agent],
+                           run_config: SDKRunConfig) -> list[FunctionTool]:
+    """The supervisor's only route to the database: one tool per worker.
+
+    Same shim pattern as the domain tools in openai_sdk_single, one level
+    up. A domain shim calls session.call_tool; a delegation shim runs a
+    whole worker episode. To the supervisor both are just "call a tool, get
+    a string back".
+    """
+    tools = []
+    for info in DELEGATION_TOOLS:
+        fn = info["function"]
+        name = fn["name"]
+        role = WORKER_FOR_DELEGATION_TOOL[name]
+
+        async def _invoke(ctx, args_json: str, _role=role) -> str:
+            kwargs = json.loads(args_json) if args_json else {}
+            return await _run_worker(_role, kwargs.get("instruction", ""),
+                                     worker_agents[_role], run_config)
+
+        tools.append(
+            FunctionTool(
+                name=name,
+                description=fn.get("description", ""),
+                params_json_schema=fn.get("parameters", {}),
+                on_invoke_tool=_invoke,
+                strict_json_schema=False,
+            )
+        )
+    return tools
+
+
+def _make_supervisor_agent(session: TauSession, cfg: RunConfig,
+                           groups: dict[str, list[dict]],
+                           worker_agents: dict[str, Agent],
+                           run_config: SDKRunConfig,
+                           meters: dict[str, ServingMeter]) -> Agent:
+    """Build the supervisor: delegation tools + escalate/think, no data tools.
+
+    tools_for_role(SUPERVISOR) is deliberately tiny (transfer_to_human_agents
+    and think), so every lookup and every mutation has to travel through a
+    delegation tool.
+    """
+    tools = (_make_delegation_tools(worker_agents, run_config)
+             + _make_tools(session, tools_for_role(groups, SUPERVISOR)))
+    return Agent(
+        name="supervisor_agent",
+        instructions=SUPERVISOR_PROMPT.format(wiki=session.wiki),
+        tools=tools,
+        model=_make_model(cfg, SUPERVISOR, meters),
+        model_settings=_settings(cfg, SUPERVISOR),
+    )
 
 
 @register("openai_sdk", "multi_homogeneous")
 def solve(session: TauSession, cfg: RunConfig,
           meters: dict[str, ServingMeter]) -> None:
-    raise NotImplementedError  # TODO: implement after langgraph_multi is settled
+    asyncio.run(_solve_async(session, cfg, meters))
+
+
+async def _solve_async(session: TauSession, cfg: RunConfig,
+                       meters: dict[str, ServingMeter]) -> None:
+    run_config = SDKRunConfig(tracing_disabled=True)
+    groups = partition_tools(session.tools_info)
+    worker_agents = {
+        role: _make_worker_agent(role, session, groups, cfg, meters)
+        for role in (LOOKUP, TRANSACTION)
+    }
+    supervisor = _make_supervisor_agent(
+        session, cfg, groups, worker_agents, run_config, meters
+    )
+
+    # Identical to openai_sdk_single._solve_async from here down: only the
+    # agent differs. A MaxTurnsExceeded from the supervisor is deliberately
+    # NOT caught -- a worker failing is recoverable inside the architecture,
+    # but the supervisor failing IS the architecture failing, and the runner
+    # should record that honestly as agent_error.
+    conversation: list[dict] = [
+        {"role": "user", "content": session.initial_observation}
+    ]
+    while not session.done:
+        result = await Runner.run(
+            supervisor,
+            input=conversation,
+            max_turns=2 * cfg.max_turns + 10,
+            run_config=run_config,
+        )
+        user_reply, done = session.respond(str(result.final_output))
+        if not done:
+            conversation = result.to_input_list()
+            conversation.append({"role": "user", "content": user_reply})
