@@ -30,8 +30,7 @@ SYSTEM_PROMPT = (
     "You are a customer service agent. Follow the domain policy below "
     "exactly. Use the provided tools to look up and modify data. Only state "
     "facts you have verified with tools. When you have nothing further to "
-    "do, reply to the user in plain text.\n\n# Domain policy\n\n{wiki}"
-)
+    "do, reply to the user in plain text.\n\n# Domain policy\n\n{wiki}")
 
 def make_metered_llm(spec, meter: ServingMeter) -> ChatOpenAI:
     """ChatOpenAI on the spec's endpoint with metered HTTP clients.
