@@ -43,16 +43,17 @@ from ..config import RunConfig
 from ..metrics import ServingMeter
 from ..tau_adapter import TauSession
 from .multi_common import (
-    DELEGATION_TOOLS,
-    LOOKUP,
     MAX_WORKER_STEPS,
+    ORCHESTRATOR_WRITES,
+    STRICT,
     SUPERVISOR,
-    SUPERVISOR_PROMPT,
-    TRANSACTION,
     WORKER_FOR_DELEGATION_TOOL,
-    WORKER_PROMPT,
+    WORKERS_FOR_LAYOUT,
+    delegation_tools_for_layout,
     partition_tools,
+    supervisor_prompt,
     tools_for_role,
+    worker_prompt,
 )
 
 # The SDK counts "turns" = one AI invocation including its tool calls, where
@@ -90,7 +91,8 @@ def _settings(cfg: RunConfig, role: str) -> ModelSettings:
 
 def _make_worker_agent(role: str, session: TauSession,
                        groups: dict[str, list[dict]], cfg: RunConfig,
-                       meters: dict[str, ServingMeter]) -> Agent:
+                       meters: dict[str, ServingMeter],
+                       layout: str = STRICT) -> Agent:
     """Build one worker: its slice of the domain tools + the worker prompt.
 
     Built once per episode and reused across delegations. Statelessness
@@ -99,15 +101,15 @@ def _make_worker_agent(role: str, session: TauSession,
     """
     return Agent(
         name=f"{role}_agent",
-        instructions=WORKER_PROMPT.format(wiki=session.wiki),
-        tools=_make_tools(session, tools_for_role(groups, role)),
+        instructions=worker_prompt(role, session.wiki),
+        tools=_make_tools(session, tools_for_role(groups, role, layout)),
         model=_make_model(cfg, role, meters),
         model_settings=_settings(cfg, role),
     )
 
 
 async def _run_worker(role: str, instruction: str, agent: Agent,
-                      run_config: SDKRunConfig) -> str:
+                      run_config: SDKRunConfig, session: TauSession) -> str:
     """One stateless delegation: one instruction in, one text report out.
 
     Failures are returned as text rather than raised, matching
@@ -116,6 +118,7 @@ async def _run_worker(role: str, instruction: str, agent: Agent,
     react, and the episode still reaches a real tau-bench reward instead of
     being logged as agent_error with reward 0.
     """
+    session.log_delegation_start(role, instruction)
     try:
         result = await Runner.run(
             agent,
@@ -123,17 +126,20 @@ async def _run_worker(role: str, instruction: str, agent: Agent,
             max_turns=WORKER_MAX_TURNS,
             run_config=run_config,
         )
+        report = str(result.final_output)
     except MaxTurnsExceeded:
-        return (f"Error: the {role} agent hit its {MAX_WORKER_STEPS}-step "
-                f"budget without finishing. Send a smaller instruction.")
+        report = (f"Error: the {role} agent hit its {MAX_WORKER_STEPS}-step "
+                  f"budget without finishing. Send a smaller instruction.")
     except Exception as exc:  # noqa: BLE001 - reported, not swallowed
-        return f"Error: the {role} agent failed: {exc!r}"
-
-    return str(result.final_output)
+        report = f"Error: the {role} agent failed: {exc!r}"
+    session.log_delegation_end(role, report)
+    return report
 
 
 def _make_delegation_tools(worker_agents: dict[str, Agent],
-                           run_config: SDKRunConfig) -> list[FunctionTool]:
+                           run_config: SDKRunConfig,
+                           session: TauSession,
+                           layout: str = STRICT) -> list[FunctionTool]:
     """The supervisor's only route to the database: one tool per worker.
 
     Same shim pattern as the domain tools in openai_sdk_single, one level
@@ -142,7 +148,7 @@ def _make_delegation_tools(worker_agents: dict[str, Agent],
     a string back".
     """
     tools = []
-    for info in DELEGATION_TOOLS:
+    for info in delegation_tools_for_layout(layout):
         fn = info["function"]
         name = fn["name"]
         role = WORKER_FOR_DELEGATION_TOOL[name]
@@ -150,7 +156,8 @@ def _make_delegation_tools(worker_agents: dict[str, Agent],
         async def _invoke(ctx, args_json: str, _role=role) -> str:
             kwargs = json.loads(args_json) if args_json else {}
             return await _run_worker(_role, kwargs.get("instruction", ""),
-                                     worker_agents[_role], run_config)
+                                     worker_agents[_role], run_config,
+                                     session)
 
         tools.append(
             FunctionTool(
@@ -168,18 +175,19 @@ def _make_supervisor_agent(session: TauSession, cfg: RunConfig,
                            groups: dict[str, list[dict]],
                            worker_agents: dict[str, Agent],
                            run_config: SDKRunConfig,
-                           meters: dict[str, ServingMeter]) -> Agent:
+                           meters: dict[str, ServingMeter],
+                           layout: str = STRICT) -> Agent:
     """Build the supervisor: delegation tools + escalate/think, no data tools.
 
     tools_for_role(SUPERVISOR) is deliberately tiny (transfer_to_human_agents
     and think), so every lookup and every mutation has to travel through a
     delegation tool.
     """
-    tools = (_make_delegation_tools(worker_agents, run_config)
-             + _make_tools(session, tools_for_role(groups, SUPERVISOR)))
+    tools = (_make_delegation_tools(worker_agents, run_config, session, layout)
+             + _make_tools(session, tools_for_role(groups, SUPERVISOR, layout)))
     return Agent(
         name="supervisor_agent",
-        instructions=SUPERVISOR_PROMPT.format(wiki=session.wiki),
+        instructions=supervisor_prompt(layout, session.wiki),
         tools=tools,
         model=_make_model(cfg, SUPERVISOR, meters),
         model_settings=_settings(cfg, SUPERVISOR),
@@ -187,21 +195,29 @@ def _make_supervisor_agent(session: TauSession, cfg: RunConfig,
 
 
 @register("openai_sdk", "multi_homogeneous")
-def solve(session: TauSession, cfg: RunConfig,
-          meters: dict[str, ServingMeter]) -> None:
-    asyncio.run(_solve_async(session, cfg, meters))
+def solve_strict(session: TauSession, cfg: RunConfig,
+                 meters: dict[str, ServingMeter]) -> None:
+    """Arm A: supervisor holds no data tools at all."""
+    asyncio.run(_solve_async(session, cfg, meters, STRICT))
+
+
+@register("openai_sdk", "multi_orchestrator_writes")
+def solve_orchestrator_writes(session: TauSession, cfg: RunConfig,
+                              meters: dict[str, ServingMeter]) -> None:
+    """Arm C: supervisor holds the write tools."""
+    asyncio.run(_solve_async(session, cfg, meters, ORCHESTRATOR_WRITES))
 
 
 async def _solve_async(session: TauSession, cfg: RunConfig,
-                       meters: dict[str, ServingMeter]) -> None:
+                       meters: dict[str, ServingMeter], layout: str) -> None:
     run_config = SDKRunConfig(tracing_disabled=True)
     groups = partition_tools(session.tools_info)
     worker_agents = {
-        role: _make_worker_agent(role, session, groups, cfg, meters)
-        for role in (LOOKUP, TRANSACTION)
+        role: _make_worker_agent(role, session, groups, cfg, meters, layout)
+        for role in WORKERS_FOR_LAYOUT[layout]
     }
     supervisor = _make_supervisor_agent(
-        session, cfg, groups, worker_agents, run_config, meters
+        session, cfg, groups, worker_agents, run_config, meters, layout
     )
 
     # Identical to openai_sdk_single._solve_async from here down: only the
