@@ -32,6 +32,12 @@ Reformat it into a clean, readable Markdown document. Rules:
 - Preserve every message, tool call, tool argument, and tool result exactly.
 - Do NOT invent, summarize away, reorder, or alter any content.
 - Use clear role headings (e.g. **User**, **Agent**, **Tool call**, **Tool result**).
+- Multi-agent episodes contain DELEGATE / REPORT entries: the supervisor handing
+  an instruction to a named worker, and the worker's text report back. Render
+  these prominently (e.g. **Supervisor -> lookup agent** and **lookup agent ->
+  Supervisor**) and keep the instruction and report text verbatim. Tool calls
+  listed between a DELEGATE and its REPORT were made by that worker; keep them
+  visually nested inside it.
 - Put tool arguments and tool results (JSON) in fenced code blocks.
 - Start with a short metadata header (task index, reward, turns, tool calls, how it ended).
 - Output ONLY the Markdown. No preamble, no commentary.
@@ -56,21 +62,45 @@ def load_episode(path: Path, index: int) -> dict:
 def render_faithful(ep: dict) -> str:
     """Deterministic, faithful plain rendering of the trajectory and metadata."""
     out: list[str] = ["METADATA:"]
-    for key in ("task_index", "reward", "n_agent_turns", "n_tool_calls", "terminated_by"):
-        out.append(f"  {key}: {ep.get(key)}")
+    for key in ("task_index", "reward", "n_agent_turns", "n_tool_calls",
+                "n_delegations", "terminated_by", "user_cost"):
+        if ep.get(key) is not None:
+            out.append(f"  {key}: {ep.get(key)}")
+    ri = ep.get("reward_info") or {}
+    if ri:
+        # tau-bench's own breakdown: which reward gate failed
+        out.append(f"  reward_gates: {json.dumps(ri.get('info', {}), ensure_ascii=False)}")
     out.append("")
     out.append("TRAJECTORY:")
 
+    # indent depth tracks delegation nesting so worker tool calls read as
+    # belonging to the worker that made them
+    depth = 0
     for i, entry in enumerate(ep.get("trajectory", [])):
         role = entry.get("role", "unknown")
-        if role == "tool":
-            out.append(f"[{i}] TOOL CALL: {entry.get('name')}")
-            out.append(f"    args: {json.dumps(entry.get('kwargs', {}), ensure_ascii=False)}")
-            out.append(f"    result: {entry.get('observation', '')}")
+        if role == "delegation_end":
+            depth = max(0, depth - 1)
+        pad = "    " * depth
+
+        if role == "delegation_start":
+            out.append(f"[{i}] {pad}DELEGATE -> {entry.get('worker')} AGENT:")
+            out.append(f"{pad}    instruction: {entry.get('instruction', '')}")
+            depth += 1
+        elif role == "delegation_end":
+            out.append(f"[{i}] {pad}REPORT <- {entry.get('worker')} AGENT:")
+            out.append(f"{pad}    report: {entry.get('report', '')}")
+        elif role == "env_terminal":
+            out.append(f"[{i}] {pad}ENV TERMINAL via {entry.get('name')} "
+                       f"(reward at that point: {entry.get('reward_at_terminal_tool')}) "
+                       f"- {entry.get('note', '')}")
+        elif role == "tool":
+            out.append(f"[{i}] {pad}TOOL CALL: {entry.get('name')}")
+            out.append(f"{pad}    args: {json.dumps(entry.get('kwargs', {}), ensure_ascii=False)}")
+            out.append(f"{pad}    result: {entry.get('observation', '')}")
         elif role == "system" and "error" in entry:
-            out.append(f"[{i}] ERROR: {entry.get('error')}")
+            out.append(f"[{i}] {pad}ERROR: {entry.get('error')}")
         else:
-            out.append(f"[{i}] {role.upper()}: {entry.get('content', '')}")
+            out.append(f"[{i}] {pad}{role.upper()}: {entry.get('content', '')}")
         out.append("")
 
     return "\n".join(out)

@@ -90,6 +90,9 @@ def _run_episode(cfg: RunConfig, solver, task_index: int, trial: int) -> dict:
         "terminated_by": ep.terminated_by,
         "n_agent_turns": ep.n_agent_turns,
         "n_tool_calls": ep.n_tool_calls,
+        "n_delegations": ep.n_delegations,
+        "reward_info": ep.reward_info,
+        "user_cost": ep.user_cost,
         "metrics": metrics,
         "calls": calls,
         "trajectory": ep.trajectory,
@@ -107,6 +110,20 @@ def _summarize(results: list[dict]) -> dict:
         "mean_cost_usd": sum(r["metrics"]["cost_usd"] for r in results) / n,
         "mean_wall_time_s": sum(r["metrics"]["wall_time_s"] for r in results) / n,
         "mean_llm_calls": sum(r["metrics"]["n_llm_calls"] for r in results) / n,
+        "mean_delegations": sum(r["n_delegations"] for r in results) / n,
+        "mean_user_cost_usd": (
+            sum(r["user_cost"] or 0.0 for r in results) / n
+        ),
+        # tau-bench reports these gates as 0.0/1.0 floats, not booleans.
+        # Note: when a task has required outputs, tau-bench REPLACES the
+        # action info with the output info, so r_actions is unavailable for
+        # those 37/115 retail tasks.
+        "failed_gate": {
+            gate: sum(1 for r in results
+                      if not (r.get("reward_info") or {})
+                              .get("info", {}).get(gate, 1.0))
+            for gate in ("r_actions", "r_outputs")
+        },
         "mean_prompt_tokens": sum(r["metrics"]["prompt_tokens"] for r in results) / n,
         "mean_completion_tokens": (
             sum(r["metrics"]["completion_tokens"] for r in results) / n
