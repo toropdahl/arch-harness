@@ -29,16 +29,54 @@ def text_response(content: str) -> dict:
     return {"content": content}
 
 
+# write-tool prefixes, mirroring harness.architectures.multi_common. Kept
+# local so this mock stays importable without the harness on the path.
+_WRITE_PREFIXES = ("cancel_", "exchange_", "modify_", "return_", "book_",
+                   "update_", "send_")
+
+
+def _default_role_of(body: dict) -> str:
+    """Infer which agent issued a request from the tools it was offered.
+
+    A delegation tool (call_*) is only ever given to the supervisor, and it is
+    checked first because under the orchestrator-writes layout the supervisor
+    holds write tools too.
+    """
+    names = {(t.get("function") or {}).get("name", "")
+             for t in (body.get("tools") or [])}
+    if any(n.startswith("call_") for n in names):
+        return "supervisor"
+    if any(n.startswith(_WRITE_PREFIXES) for n in names):
+        return "transaction"
+    if names:
+        return "lookup"
+    return "supervisor"
+
+
 class MockOpenAIServer:
     """agent_script: list of dicts from tool_call_response()/text_response().
-    If the script runs out, further agent calls get a plain text reply."""
+    If the script runs out, further agent calls get a plain text reply.
+
+    Multi-agent arms give every role the same model name, so the model name
+    alone cannot say who is calling. Pass `role_scripts` (one script per role)
+    plus `role_of`, a callable taking the request body and returning a role
+    name, and each role is served its own script independently. `served`
+    records how many responses each role consumed, so a test can assert that
+    the workers were actually reached."""
 
     def __init__(self, agent_model: str, agent_script: list[dict],
-                 user_opening: str, port: int = 0):
+                 user_opening: str, port: int = 0,
+                 role_scripts: dict[str, list[dict]] | None = None,
+                 role_of=None):
         self.agent_model = agent_model
         self.agent_script = list(agent_script)
         self.user_opening = user_opening
+        self.role_scripts = {k: list(v) for k, v in (role_scripts or {}).items()}
+        self.role_of = role_of
+        self.served: dict[str, int] = {}
+        self.overruns: dict[str, int] = {}
         self._agent_i = 0
+        self._role_i: dict[str, int] = {}
         self._lock = threading.Lock()
         outer = self
 
@@ -79,7 +117,23 @@ class MockOpenAIServer:
     def _respond(self, body: dict) -> dict:
         model = body.get("model", "")
         messages = body.get("messages", [])
-        if model == self.agent_model:
+        if model == self.agent_model and self.role_scripts:
+            role = (self.role_of or _default_role_of)(body)
+            with self._lock:
+                self.served[role] = self.served.get(role, 0) + 1
+                i = self._role_i.get(role, 0)
+                script = self.role_scripts.get(role, [])
+                if i < len(script):
+                    step = script[i]
+                    self._role_i[role] = i + 1
+                else:
+                    # the script for this role is exhausted: the agent asked
+                    # for more turns than the test expected. Record it so the
+                    # test can fail loudly instead of silently passing.
+                    self.overruns[role] = self.overruns.get(role, 0) + 1
+                    step = text_response(
+                        f"STATUS: DONE\nFACTS: NONE\nMISSING: NONE")
+        elif model == self.agent_model:
             with self._lock:
                 if self._agent_i < len(self.agent_script):
                     step = self.agent_script[self._agent_i]
