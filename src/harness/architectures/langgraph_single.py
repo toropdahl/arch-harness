@@ -17,7 +17,7 @@ from __future__ import annotations
 import json
 
 from langchain.agents import create_agent
-from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.messages import HumanMessage
 from langchain_core.tools import StructuredTool
 from langchain_openai import ChatOpenAI
 
@@ -32,7 +32,6 @@ SYSTEM_PROMPT = (
     "facts you have verified with tools. When you have nothing further to "
     "do, reply to the user in plain text.\n\n# Domain policy\n\n{wiki}"
 )
-
 
 def make_metered_llm(spec, meter: ServingMeter) -> ChatOpenAI:
     """ChatOpenAI on the spec's endpoint with metered HTTP clients.
@@ -52,9 +51,12 @@ def make_metered_llm(spec, meter: ServingMeter) -> ChatOpenAI:
     return ChatOpenAI(**kwargs)
 
 
-def _make_tools(session: TauSession) -> list[StructuredTool]:
+def _make_tools(session: TauSession,
+                tools_info: list[dict] | None = None) -> list[StructuredTool]:
+    """Shims for the given tool schemas (default: all of the domain's).
+    Multi-agent solvers pass a subset so each worker only sees its own."""
     tools = []
-    for info in session.tools_info:
+    for info in (session.tools_info if tools_info is None else tools_info):
         fn = info["function"]
         name = fn["name"]
 
@@ -70,6 +72,18 @@ def _make_tools(session: TauSession) -> list[StructuredTool]:
             )
         )
     return tools
+
+
+def final_text(messages: list) -> str:
+    """An agent's closing message, as a plain string.
+
+    A create_agent graph can only exit by emitting a message with no tool
+    calls, so the last message is always that closing message. Some models
+    return its content as structured blocks instead of a string; callers
+    always want a string (a reply to the user, or a tool result).
+    """
+    content = messages[-1].content
+    return content if isinstance(content, str) else json.dumps(content)
 
 
 @register("langgraph", "single")
@@ -89,10 +103,6 @@ def solve(session: TauSession, cfg: RunConfig,
             config={"recursion_limit": 2 * cfg.max_turns + 10},
         )
         messages = state["messages"]
-        final: AIMessage = messages[-1]
-        reply = final.content if isinstance(final.content, str) else json.dumps(
-            final.content
-        )
-        user_reply, done = session.respond(reply)
+        user_reply, done = session.respond(final_text(messages))
         if not done:
             messages.append(HumanMessage(content=user_reply))
