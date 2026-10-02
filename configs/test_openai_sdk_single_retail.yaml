@@ -1,0 +1,144 @@
+# FULL TEST RUN: retail test split, 115 tasks x 3 trials = 345 episodes.
+# Prompts must be FROZEN before running this; tune on configs/dev_*.yaml.
+#
+# 3 trials because at 1 trial the same config scored 0.70 and 0.60 on dev
+# (6/20 tasks flipped). Three trials gives a ~+/-0.05 interval, enough to
+# resolve a 0.10 difference between arms.
+run_name: test_openai_sdk_single_retail
+framework: openai_sdk
+architecture: single
+env: retail
+task_split: test
+num_trials: 3
+seed: 42
+max_turns: 30
+task_indices:
+- 0
+- 1
+- 2
+- 3
+- 4
+- 5
+- 6
+- 7
+- 8
+- 9
+- 10
+- 11
+- 12
+- 13
+- 14
+- 15
+- 16
+- 17
+- 18
+- 19
+- 20
+- 21
+- 22
+- 23
+- 24
+- 25
+- 26
+- 27
+- 28
+- 29
+- 30
+- 31
+- 32
+- 33
+- 34
+- 35
+- 36
+- 37
+- 38
+- 39
+- 40
+- 41
+- 42
+- 43
+- 44
+- 45
+- 46
+- 47
+- 48
+- 49
+- 50
+- 51
+- 52
+- 53
+- 54
+- 55
+- 56
+- 57
+- 58
+- 59
+- 60
+- 61
+- 62
+- 63
+- 64
+- 65
+- 66
+- 67
+- 68
+- 69
+- 70
+- 71
+- 72
+- 73
+- 74
+- 75
+- 76
+- 77
+- 78
+- 79
+- 80
+- 81
+- 82
+- 83
+- 84
+- 85
+- 86
+- 87
+- 88
+- 89
+- 90
+- 91
+- 92
+- 93
+- 94
+- 95
+- 96
+- 97
+- 98
+- 99
+- 100
+- 101
+- 102
+- 103
+- 104
+- 105
+- 106
+- 107
+- 108
+- 109
+- 110
+- 111
+- 112
+- 113
+- 114
+models:
+  agent:
+    name: gpt-4o-mini
+    base_url: https://api.openai.com/v1
+    api_key_env: OPENAI_API_KEY
+    temperature: 0.0
+user_model: gpt-4o
+user_provider: openai
+user_strategy: llm
+pricing:
+  gpt-4o-mini:
+    input: 0.15
+    cached_input: 0.075
+    output: 0.6
