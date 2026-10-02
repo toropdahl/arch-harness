@@ -16,8 +16,10 @@ from __future__ import annotations
 import dataclasses
 import json
 import random
+import statistics
 import time
 import traceback
+from datetime import datetime, timezone
 from pathlib import Path
 
 import yaml
@@ -31,18 +33,27 @@ from .tau_adapter import TauSession
 def run(cfg: RunConfig) -> Path:
     out = Path(cfg.results_dir) / cfg.run_name
     out.mkdir(parents=True, exist_ok=True)
-    (out / "config.yaml").write_text(
-        yaml.safe_dump(dataclasses.asdict(cfg), sort_keys=False)
-    )
+    # episodes.jsonl is append-mode, so two executions of the same config land
+    # in one file. run_id identifies this execution so analysis can separate
+    # them; without it, re-running a config silently blends the results.
+    run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    snapshot = dataclasses.asdict(cfg)
+    snapshot["_run_id"] = run_id
+    (out / "config.yaml").write_text(yaml.safe_dump(snapshot, sort_keys=False))
     solver = get_solver(cfg.framework, cfg.architecture)
     episodes_path = out / "episodes.jsonl"
 
     results = []
     with episodes_path.open("a") as f:
         for trial in range(cfg.num_trials):
+            # NOTE: this seeds Python's RNG only. Nothing in the agent path
+            # uses it -- the nondeterminism is in the model API -- so trials
+            # genuinely differ and a run cannot be reproduced exactly. That is
+            # intentional: run-to-run variance is a quantity we measure.
             random.seed(cfg.seed + trial)
             for task_index in cfg.task_indices:
                 record = _run_episode(cfg, solver, task_index, trial)
+                record["run_id"] = run_id
                 f.write(json.dumps(record) + "\n")
                 f.flush()
                 results.append(record)
@@ -54,7 +65,11 @@ def run(cfg: RunConfig) -> Path:
                 )
 
     summary = _summarize(results)
+    summary["run_id"] = run_id
     (out / "summary.json").write_text(json.dumps(summary, indent=2))
+    # keep a history: summary.json is overwritten by the next execution
+    with (out / "summaries.jsonl").open("a") as f:
+        f.write(json.dumps(summary) + "\n")
     print(json.dumps(summary, indent=2))
     return out
 
@@ -100,12 +115,66 @@ def _run_episode(cfg: RunConfig, solver, task_index: int, trial: int) -> dict:
     }
 
 
+def _per_task(results: list[dict], value) -> dict[int, list[float]]:
+    """Group a per-episode value by task index."""
+    out: dict[int, list[float]] = {}
+    for r in results:
+        out.setdefault(r["task_index"], []).append(value(r))
+    return out
+
+
+def _bootstrap_ci(task_means: list[float], reps: int = 2000,
+                  seed: int = 0) -> list[float | None]:
+    """95% percentile CI, resampling TASKS rather than episodes.
+
+    Trials of the same task are correlated -- a hard task is hard every time --
+    so episodes are not independent samples. The task is the independent unit,
+    and each task contributes its mean across trials (a clustered bootstrap).
+    Treating all episodes as independent would shrink the interval by roughly
+    sqrt(num_trials) and overstate confidence.
+    """
+    vals = list(task_means)
+    if len(vals) < 2:
+        return [None, None]
+    rng = random.Random(seed)
+    n = len(vals)
+    means = sorted(sum(vals[rng.randrange(n)] for _ in range(n)) / n
+                   for _ in range(reps))
+    return [round(means[int(0.025 * reps)], 4),
+            round(means[min(reps - 1, int(0.975 * reps))], 4)]
+
+
 def _summarize(results: list[dict]) -> dict:
     n = len(results)
     if n == 0:
         return {"n_episodes": 0}
+
+    reward_by_task = _per_task(results, lambda r: r["reward"])
+    task_means = [statistics.fmean(v) for v in reward_by_task.values()]
+    cost_by_task = _per_task(results, lambda r: r["metrics"]["cost_usd"])
+    cost_means = [statistics.fmean(v) for v in cost_by_task.values()]
+
+    trials = sorted({r["trial"] for r in results})
+    per_trial = [
+        round(statistics.fmean([r["reward"] for r in results
+                                if r["trial"] == t]), 4)
+        for t in trials
+    ]
+
     return {
         "n_episodes": n,
+        "n_tasks": len(reward_by_task),
+        "n_trials": len(trials),
+        # task is the unit of analysis; identical to the flat episode mean
+        # whenever every task ran in every trial
+        "success_rate": statistics.fmean(task_means),
+        "success_rate_ci95": _bootstrap_ci(task_means),
+        # the reproducibility measurement: one success rate per trial
+        "success_rate_per_trial": per_trial,
+        "success_rate_trial_spread": (round(max(per_trial) - min(per_trial), 4)
+                                      if len(per_trial) > 1 else None),
+        "cost_usd_sd_over_tasks": (round(statistics.stdev(cost_means), 6)
+                                   if len(cost_means) > 1 else None),
         "success_rate": sum(r["reward"] for r in results) / n,
         "mean_cost_usd": sum(r["metrics"]["cost_usd"] for r in results) / n,
         "mean_wall_time_s": sum(r["metrics"]["wall_time_s"] for r in results) / n,
