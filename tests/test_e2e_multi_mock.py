@@ -39,7 +39,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from mock_openai import MockOpenAIServer, text_response, tool_call_response
 
 from harness.architectures.multi_common import (
-    LOOKUP, ORCHESTRATOR_WRITES, READ_PREFIXES, STRICT, SUPERVISOR, TRANSACTION,
+    LOOKUP, ORCHESTRATOR_WRITES, READ_PREFIXES, STRICT, SUPERVISOR,
+    TRANSACTION, TRANSACTION_READS,
 )
 
 AGENT_MODEL = "mock-agent"
@@ -97,8 +98,9 @@ def run(framework: str, layout: str, task_index: int):
     from harness.config import ModelSpec, RunConfig
     from harness.runner import _run_episode
 
-    architecture = ("multi_orchestrator_writes" if layout == ORCHESTRATOR_WRITES
-                    else "multi_homogeneous")
+    architecture = {STRICT: "multi_homogeneous",
+                    ORCHESTRATOR_WRITES: "multi_orchestrator_writes",
+                    TRANSACTION_READS: "multi_transaction_reads"}[layout]
     scripts = build_scripts(task_index, layout)
     server = MockOpenAIServer(AGENT_MODEL, [], OPENING,
                               role_scripts=scripts).start()
@@ -182,14 +184,15 @@ def main() -> None:
     ap.add_argument("--framework", default="openai_sdk",
                     choices=("openai_sdk", "langgraph", "both"))
     ap.add_argument("--layout", default=STRICT,
-                    choices=(STRICT, ORCHESTRATOR_WRITES, "both"))
+                    choices=(STRICT, ORCHESTRATOR_WRITES, TRANSACTION_READS,
+                             "all"))
     ap.add_argument("--task", type=int, default=TASK_INDEX)
     args = ap.parse_args()
 
     frameworks = (("openai_sdk", "langgraph") if args.framework == "both"
                   else (args.framework,))
-    layouts = ((STRICT, ORCHESTRATOR_WRITES) if args.layout == "both"
-               else (args.layout,))
+    layouts = ((STRICT, ORCHESTRATOR_WRITES, TRANSACTION_READS)
+               if args.layout == "all" else (args.layout,))
 
     results = {}
     for fw in frameworks:

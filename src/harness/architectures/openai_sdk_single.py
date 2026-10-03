@@ -18,7 +18,7 @@ from agents import Agent, FunctionTool, ModelSettings, RunConfig as SDKRunConfig
 from agents.models.openai_chatcompletions import OpenAIChatCompletionsModel
 from openai import AsyncOpenAI
 
-from . import register
+from . import register, sdk_max_turns
 from ..config import RunConfig
 from ..metrics import ServingMeter
 from ..tau_adapter import TauSession
@@ -90,7 +90,7 @@ async def _solve_async(session: TauSession, cfg: RunConfig,
         result = await Runner.run(
             agent,
             input=conversation,
-            max_turns=2 * cfg.max_turns + 10,
+            max_turns=sdk_max_turns(cfg.max_turns),
             run_config=run_config,
         )
         reply = str(result.final_output)

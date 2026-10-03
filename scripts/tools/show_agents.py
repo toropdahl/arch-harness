@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 from harness.architectures import langgraph_multi as lm          # noqa: E402
 from harness.architectures.multi_common import (                 # noqa: E402
     LOOKUP, ORCHESTRATOR_WRITES, STRICT, SUPERVISOR, TRANSACTION,
-    WORKERS_FOR_LAYOUT, partition_tools, policy_for_role,
+    TRANSACTION_READS, WORKERS_FOR_LAYOUT, partition_tools, policy_for_role,
     supervisor_prompt, tools_for_role, worker_prompt,
 )
 # phrases a worker cannot act on: it has no customer and no identity tools
@@ -109,16 +109,17 @@ def mock_delegation(layout, wiki, tools_info):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--env", default="retail", choices=("retail", "airline"))
-    ap.add_argument("--layout", default="both",
-                    choices=(STRICT, ORCHESTRATOR_WRITES, "both"))
+    ap.add_argument("--layout", default="all",
+                    choices=(STRICT, ORCHESTRATOR_WRITES, TRANSACTION_READS,
+                             "all"))
     ap.add_argument("--full-prompt", default=None,
                     choices=(SUPERVISOR, LOOKUP, TRANSACTION),
                     help="also dump this role's entire system prompt")
     args = ap.parse_args()
 
     wiki, tools_info = load_env(args.env)
-    layouts = ((STRICT, ORCHESTRATOR_WRITES) if args.layout == "both"
-               else (args.layout,))
+    layouts = ((STRICT, ORCHESTRATOR_WRITES, TRANSACTION_READS)
+               if args.layout == "all" else (args.layout,))
     print(f"env={args.env}  tools={len(tools_info)}  wiki={len(wiki)} chars")
 
     for layout in layouts:

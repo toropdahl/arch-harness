@@ -37,7 +37,7 @@ from agents.exceptions import MaxTurnsExceeded
 from agents.models.openai_chatcompletions import OpenAIChatCompletionsModel
 from openai import AsyncOpenAI
 
-from . import register
+from . import register, sdk_max_turns
 from .openai_sdk_single import _make_tools
 from ..config import RunConfig
 from ..metrics import ServingMeter
@@ -46,6 +46,7 @@ from .multi_common import (
     MAX_WORKER_STEPS,
     ORCHESTRATOR_WRITES,
     STRICT,
+    TRANSACTION_READS,
     SUPERVISOR,
     WORKER_FOR_DELEGATION_TOOL,
     WORKERS_FOR_LAYOUT,
@@ -208,6 +209,13 @@ def solve_orchestrator_writes(session: TauSession, cfg: RunConfig,
     asyncio.run(_solve_async(session, cfg, meters, ORCHESTRATOR_WRITES))
 
 
+@register("openai_sdk", "multi_transaction_reads")
+def solve_transaction_reads(session: TauSession, cfg: RunConfig,
+                            meters: dict[str, ServingMeter]) -> None:
+    """Arm D: transaction worker holds read tools as well as write tools."""
+    asyncio.run(_solve_async(session, cfg, meters, TRANSACTION_READS))
+
+
 async def _solve_async(session: TauSession, cfg: RunConfig,
                        meters: dict[str, ServingMeter], layout: str) -> None:
     run_config = SDKRunConfig(tracing_disabled=True)
@@ -232,7 +240,7 @@ async def _solve_async(session: TauSession, cfg: RunConfig,
         result = await Runner.run(
             supervisor,
             input=conversation,
-            max_turns=2 * cfg.max_turns + 10,
+            max_turns=sdk_max_turns(cfg.max_turns),
             run_config=run_config,
         )
         user_reply, done = session.respond(str(result.final_output))

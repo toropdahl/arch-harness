@@ -34,7 +34,7 @@ from langchain_core.messages import HumanMessage
 from langchain_core.tools import StructuredTool
 from langgraph.errors import GraphRecursionError
 
-from . import register
+from . import langgraph_recursion_limit, register
 from .langgraph_single import _make_tools, final_text, make_metered_llm
 from ..config import RunConfig
 from ..metrics import ServingMeter
@@ -43,6 +43,7 @@ from .multi_common import (
     MAX_WORKER_STEPS,
     ORCHESTRATOR_WRITES,
     STRICT,
+    TRANSACTION_READS,
     SUPERVISOR,
     WORKER_FOR_DELEGATION_TOOL,
     WORKERS_FOR_LAYOUT,
@@ -168,7 +169,8 @@ def _make_supervisor_agent(session: TauSession, cfg: RunConfig,
         system_prompt=supervisor_prompt(layout, session.wiki),
     )
     # Same budget the single-agent baseline uses, for comparability.
-    return agent.with_config(recursion_limit=2 * cfg.max_turns + 10)
+    return agent.with_config(
+        recursion_limit=langgraph_recursion_limit(cfg.max_turns))
 
 
 @register("langgraph", "multi_homogeneous")
@@ -184,6 +186,14 @@ def solve_orchestrator_writes(session: TauSession, cfg: RunConfig,
     """Arm C: supervisor holds the write tools and commits ids from its own
     context; the lookup worker still absorbs the verbose read traffic."""
     _solve(session, cfg, meters, ORCHESTRATOR_WRITES)
+
+
+@register("langgraph", "multi_transaction_reads")
+def solve_transaction_reads(session: TauSession, cfg: RunConfig,
+                            meters: dict[str, ServingMeter]) -> None:
+    """Arm D: as strict, but the transaction worker also holds the read tools,
+    so it can satisfy the policy's read-before-write requirement itself."""
+    _solve(session, cfg, meters, TRANSACTION_READS)
 
 
 def _solve(session: TauSession, cfg: RunConfig,

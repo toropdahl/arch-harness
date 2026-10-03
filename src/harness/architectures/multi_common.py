@@ -95,10 +95,14 @@ def tools_for_role(groups: dict[str, list[dict]], role: str,
 
     strict               supervisor holds no data tools; each worker holds its
                          own half. Every fact and every mutation crosses the
-                         prose boundary between them.
+                         prose boundary between them, and the transaction
+                         worker cannot verify anything before it writes.
     orchestrator_writes  supervisor holds the write tools, so it commits exact
                          ids straight from its own context; the lookup worker
                          still absorbs the verbose read traffic.
+    transaction_reads    as strict, but the transaction worker also holds the
+                         read tools, so it can satisfy the policy's
+                         read-before-write requirement itself.
     """
     shared = groups[SHARED]
     if role == SUPERVISOR:
@@ -112,6 +116,11 @@ def tools_for_role(groups: dict[str, list[dict]], role: str,
         if layout == ORCHESTRATOR_WRITES:
             raise ValueError(
                 "no transaction worker exists under orchestrator_writes")
+        if layout == TRANSACTION_READS:
+            # the domain policy requires checking an order's status before
+            # modifying it; under STRICT this role cannot comply, so it writes
+            # on unverified data. Here it can verify first.
+            return groups[TRANSACTION] + groups[LOOKUP] + shared
         return groups[TRANSACTION] + shared
     raise ValueError(f"unknown role: {role!r}")
 
@@ -236,18 +245,26 @@ WORKER_FOR_DELEGATION_TOOL = {
     "call_transaction_agent": TRANSACTION,
 }
 
-MAX_WORKER_STEPS = 10  # tool-call budget per single delegation
+# Tool-call budget for one delegation. The most read-heavy task in the retail
+# test split needs 12 ground-truth reads, so 10 made 4/115 tasks unsolvable in
+# a single delegation regardless of agent behaviour. 15 covers the worst case
+# with modest room for exploration.
+MAX_WORKER_STEPS = 15
 
 
 # --- tool layouts -----------------------------------------------------------
 # Where write authority sits. One axis, two settled points; the arms differ
 # only by this value, so a result difference is attributable to it.
-STRICT = "strict"                        # supervisor has no data tools at all
-ORCHESTRATOR_WRITES = "orchestrator_writes"   # supervisor holds the write tools
+# The axis is: does the write-capable agent have read access?
+STRICT = "strict"                        # no  -- transaction worker cannot read
+ORCHESTRATOR_WRITES = "orchestrator_writes"   # indirectly -- supervisor writes,
+#                                               and gets data via lookup prose
+TRANSACTION_READS = "transaction_reads"  # yes -- transaction worker reads too
 
 WORKERS_FOR_LAYOUT = {
     STRICT: (LOOKUP, TRANSACTION),
     ORCHESTRATOR_WRITES: (LOOKUP,),
+    TRANSACTION_READS: (LOOKUP, TRANSACTION),
 }
 
 
@@ -383,6 +400,20 @@ follow these rules exactly; they are not suggestions.
 - Never send the same instruction twice. If a specialist reports a problem,
   change what you send: supply the missing value, look it up, or ask the
   customer. Repeating an instruction cannot change the outcome.
+- A report of STATUS: BLOCKED obliges you to act on it. Resolve every field
+  listed under MISSING -- obtain it from a lookup, or from the customer --
+  before you delegate that action again. You may not delegate the same action
+  while any MISSING field is still unresolved.
+
+## Irreversible actions
+- Several actions can be performed only once per order and cannot be undone.
+  A wrong one is permanent: it locks the order and the request can no longer
+  be completed.
+- Before any such action, confirm by lookup that the order is in the status
+  the policy requires, and that every id you are about to use came from tool
+  output rather than from a description.
+- Never perform a write in order to discover whether it will work. If you are
+  not certain of the status and the ids, look them up first.
 
 ## Reporting (what a specialist sends back)
 Reply with exactly these three lines, in this order, and nothing else:
@@ -391,7 +422,15 @@ STATUS: DONE or BLOCKED or ERROR
 FACTS: every value relevant to the instruction, ids verbatim; or NONE
 MISSING: the exact fields you need in order to proceed; or NONE
 
-No greetings, no summaries, no questions addressed to a customer.
+Rules for the three lines:
+- STATUS: BLOCKED requires MISSING to name at least one concrete field, such
+  as "status of order #W0000000" or "payment method id". BLOCKED together with
+  MISSING: NONE is not a valid report -- if nothing is missing you are either
+  DONE or in ERROR.
+- MISSING may only name data obtainable from the tools. Never ask for a
+  customer's identity -- no name, email or zip code. The customer has already
+  been authenticated and you will never be given those details.
+- No greetings, no summaries, no questions addressed to a customer.
 
 ## Errors
 - If a tool returns an error, do not repeat the identical call. Either change

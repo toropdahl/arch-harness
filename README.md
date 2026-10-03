@@ -81,10 +81,11 @@ scripts/tools/
 stateless tool-partitioned workers, and differ only in where write authority
 sits:
 
-| architecture | supervisor holds | workers |
-|---|---|---|
-| `multi_homogeneous` | no data tools | lookup (read) + transaction (write) |
-| `multi_orchestrator_writes` | the write tools | lookup (read) only |
+| architecture | supervisor holds | workers | write-capable agent can read? |
+|---|---|---|---|
+| `multi_homogeneous` | no data tools | lookup (read) + transaction (write) | no |
+| `multi_orchestrator_writes` | the write tools | lookup (read) only | via lookup prose |
+| `multi_transaction_reads` | no data tools | lookup (read) + transaction (read+write) | yes |
 
 The tau-bench wiki is written in second person to a single customer-facing
 agent, so handing it verbatim to a worker makes the worker believe it is
@@ -107,6 +108,9 @@ evaluation.
       (`python tests/test_e2e_mock.py`, no API keys needed)
 - [x] multi-agent homogeneous architecture (both frameworks)
 - [x] multi-agent orchestrator-writes architecture (both frameworks)
+- [x] multi-agent transaction-reads architecture (both frameworks)
+- [x] num_trials with task-clustered bootstrap intervals + frontier plot
+- [x] step budgets normalised across frameworks (model calls, not graph steps)
 - [x] per-delegation logging, tau-bench reward-gate capture, user-simulator cost
 - [x] role-specific domain policy + shared coordination protocol
 - [ ] smoke test with real models: vLLM on the UiT GPU machines

@@ -21,7 +21,7 @@ from langchain_core.messages import HumanMessage
 from langchain_core.tools import StructuredTool
 from langchain_openai import ChatOpenAI
 
-from . import register
+from . import langgraph_recursion_limit, register
 from ..config import RunConfig
 from ..metrics import ServingMeter
 from ..tau_adapter import TauSession
@@ -99,7 +99,8 @@ def solve(session: TauSession, cfg: RunConfig,
     while not session.done:
         state = agent.invoke(
             {"messages": messages},
-            config={"recursion_limit": 2 * cfg.max_turns + 10},
+            config={"recursion_limit":
+                    langgraph_recursion_limit(cfg.max_turns)},
         )
         messages = state["messages"]
         user_reply, done = session.respond(final_text(messages))
