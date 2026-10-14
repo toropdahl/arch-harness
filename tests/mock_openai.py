@@ -75,6 +75,9 @@ class MockOpenAIServer:
         self.role_of = role_of
         self.served: dict[str, int] = {}
         self.overruns: dict[str, int] = {}
+        # messages carried by each request, per role: lets a test verify that
+        # a stateful worker really received its earlier history
+        self.msgs_seen: dict[str, list[int]] = {}
         self._agent_i = 0
         self._role_i: dict[str, int] = {}
         self._lock = threading.Lock()
@@ -121,6 +124,7 @@ class MockOpenAIServer:
             role = (self.role_of or _default_role_of)(body)
             with self._lock:
                 self.served[role] = self.served.get(role, 0) + 1
+                self.msgs_seen.setdefault(role, []).append(len(messages))
                 i = self._role_i.get(role, 0)
                 script = self.role_scripts.get(role, [])
                 if i < len(script):

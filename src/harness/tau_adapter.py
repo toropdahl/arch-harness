@@ -18,6 +18,8 @@ An episode looks like:
 
 from __future__ import annotations
 
+import json
+import time
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -35,19 +37,27 @@ class EpisodeResult:
     n_tool_calls: int
     terminated_by: str        # "user_stop" | "turn_limit" | "agent_error"
     n_delegations: int = 0    # supervisor -> worker hand-offs (multi-agent only)
+    n_delegations_refused: int = 0   # blocked by the per-episode cap
     reward_info: dict | None = None   # tau-bench's own breakdown of WHY reward
     user_cost: float | None = None    # what the user simulator cost (not agent budget)
     trajectory: list[dict[str, Any]] = field(default_factory=list)
 
 
 class TauSession:
-    def __init__(self, env, task_index: int, max_turns: int):
+    def __init__(self, env, task_index: int, max_turns: int,
+                 max_delegations: int = 20,
+                 max_episode_seconds: float = 420.0):
         self.env = env
         self.task_index = task_index
         self.max_turns = max_turns
+        self.max_delegations = max_delegations
+        self.max_episode_seconds = max_episode_seconds
+        self._started = time.monotonic()
         self.n_turns = 0
         self.n_tool_calls = 0
         self.n_delegations = 0
+        self.n_delegations_refused = 0
+        self._failed_calls: dict[tuple[str, str], int] = {}
         self.reward = 0.0
         self.reward_info: dict | None = None
         self.user_cost: float | None = None
@@ -68,7 +78,8 @@ class TauSession:
             task_split=cfg.task_split,
             task_index=task_index,
         )
-        return cls(env, task_index, cfg.max_turns)
+        return cls(env, task_index, cfg.max_turns, cfg.max_delegations,
+                   cfg.max_episode_seconds)
 
     # -- the only two ways an agent may act ---------------------------------
 
@@ -85,11 +96,29 @@ class TauSession:
     def call_tool(self, name: str, kwargs: dict[str, Any]) -> str:
         if self.done:
             return "Error: episode already finished."
+        if self.time_exhausted:
+            # no env.step: the episode is over, it just has not unwound yet
+            return ("Error: this conversation has exceeded its time budget. "
+                    "Make no further tool calls. Reply to the customer now.")
         self.n_tool_calls += 1
         resp = self.env.step(Action(name=name, kwargs=kwargs))
+        # 23% of delegations exhausted their step budget repeating one failing
+        # call. The protocol forbids it and is ignored, so say it louder in the
+        # one place the model cannot skip: the tool result itself.
+        observation = resp.observation
+        if str(observation).startswith("Error"):
+            key = (name, json.dumps(kwargs, sort_keys=True, default=str))
+            self._failed_calls[key] = self._failed_calls.get(key, 0) + 1
+            n = self._failed_calls[key]
+            if n > 1:
+                observation = (
+                    f"{observation}\n\n[You have now made this exact call "
+                    f"{n} times and it has failed every time. It will not "
+                    f"succeed. Stop calling it. Report STATUS: BLOCKED and "
+                    f"name in MISSING what you need in order to proceed.]")
         self.trajectory.append(
             {"role": "tool", "name": name, "kwargs": kwargs,
-             "observation": resp.observation}
+             "observation": observation}
         )
         if resp.done:
             # tau-bench treats some tools (transfer_to_human_agents) as
@@ -101,9 +130,37 @@ class TauSession:
                  "reward_at_terminal_tool": resp.reward,
                  "note": "terminal tool fired; session continued"}
             )
-        return resp.observation
+        return observation
 
     # -- observation only: delegations are not env actions -------------------
+
+    @property
+    def elapsed_s(self) -> float:
+        return time.monotonic() - self._started
+
+    @property
+    def time_exhausted(self) -> bool:
+        """True once the episode has run past its wall-clock ceiling.
+
+        Needed because the delegation cap bounds worker spend only: the
+        supervisor's outer loop can run max_turns customer turns, each allowing
+        agent_call_budget model calls over an accumulating message list. A
+        stuck episode otherwise blocks the whole run when concurrency is 1.
+        """
+        return self.elapsed_s > self.max_episode_seconds
+
+    @property
+    def delegations_exhausted(self) -> bool:
+        """True once the per-episode delegation cap is reached.
+
+        The cap exists because a delegation is one model call to the supervisor
+        but up to MAX_WORKER_STEPS calls inside a worker, so the supervisor's
+        own budget does not bound the real cost. Solvers check this and report
+        back instead of running the worker, which keeps the episode alive long
+        enough to reach a genuine tau-bench reward.
+        """
+        return (self.n_delegations >= self.max_delegations
+                or self.time_exhausted)
 
     def log_delegation_start(self, role: str, instruction: str) -> None:
         """Record a supervisor -> worker hand-off. Appended before the worker
@@ -115,6 +172,27 @@ class TauSession:
              "instruction": instruction}
         )
 
+    def log_memory_injection(self, role: str, text: str) -> None:
+        """Record extra context handed to a worker (e.g. the attempt ledger).
+
+        The injected text is deliberately not stored in the worker's history --
+        it is regenerated each delegation so it cannot compound -- which also
+        means it would otherwise leave no trace at all. Logging it here is what
+        makes the mechanism observable after the fact.
+        """
+        self.trajectory.append(
+            {"role": "memory_injection", "worker": role,
+             "chars": len(text), "text": text}
+        )
+
+    def log_delegation_refused(self, role: str) -> None:
+        """Record a delegation that was refused by the cap rather than run."""
+        self.trajectory.append(
+            {"role": "delegation_refused", "worker": role,
+             "note": f"delegation cap of {self.max_delegations} reached"}
+        )
+        self.n_delegations_refused += 1
+
     def log_delegation_end(self, role: str, report: str) -> None:
         """Record the text report the worker handed back to the supervisor."""
         self.trajectory.append(
@@ -122,6 +200,15 @@ class TauSession:
         )
 
     def respond(self, content: str) -> tuple[str, bool]:
+        """Send a message to the simulated user. Returns (user_reply, done)."""
+        if self.time_exhausted and not self.done:
+            self.done = True
+            self.terminated_by = "time_limit"
+            self.trajectory.append({"role": "assistant", "content": content})
+            return "", True
+        return self._respond(content)
+
+    def _respond(self, content: str) -> tuple[str, bool]:
         """Send a message to the simulated user. Returns (user_reply, done)."""
         if self.done:
             return "", True
@@ -157,9 +244,19 @@ class TauSession:
     def turns_exhausted(self) -> bool:
         return self.n_turns >= self.max_turns
 
+    RATE_LIMIT_MARKERS = ("ratelimit", "rate limit", "rate_limit",
+                          "error code: 429", "429 -")
+
     def finish(self, error: str | None = None) -> EpisodeResult:
         if error is not None:
-            self.terminated_by = "agent_error"
+            low = error.lower()
+            # An episode killed by a provider rate limit says nothing about the
+            # architecture. Recording it as agent_error would score it 0 and
+            # penalise exactly the arms that make the most calls.
+            self.terminated_by = (
+                "rate_limited"
+                if any(m in low for m in self.RATE_LIMIT_MARKERS)
+                else "agent_error")
             self.trajectory.append({"role": "system", "error": error})
         return EpisodeResult(
             task_index=self.task_index,
@@ -168,6 +265,7 @@ class TauSession:
             n_tool_calls=self.n_tool_calls,
             terminated_by=self.terminated_by,
             n_delegations=self.n_delegations,
+            n_delegations_refused=self.n_delegations_refused,
             reward_info=self.reward_info,
             user_cost=self.user_cost,
             trajectory=self.trajectory,

@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
-"""Run one experiment config.
+"""Run one arm of one experiment.
 
-    python scripts/run.py configs/<file>.yaml
-    python scripts/run.py configs/<file>.yaml --trials 3
-    python scripts/run.py configs/<file>.yaml --trials 3 --run-name dev_strict_t3
+    python scripts/run.py configs/retail_dev.yaml \
+        --framework langgraph --architecture multi_homogeneous --trials 3
 
---trials overrides num_trials without needing a second config file. Use
---run-name to send the results to a fresh directory instead of appending to an
-existing one.
+The config carries the environment, task set and model endpoints; the arm is
+chosen on the command line, so one config covers every arm. run_name defaults
+to <task_split>_<framework>_<architecture> unless given.
 """
 import argparse
 import sys
@@ -15,24 +14,67 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+from harness.architectures import get_solver
 from harness.config import load_config
 from harness.runner import run
 
-if __name__ == "__main__":
-    ap = argparse.ArgumentParser()
-    ap.add_argument("config", type=Path)
-    ap.add_argument("--trials", type=int, default=None,
-                    help="override num_trials")
-    ap.add_argument("--run-name", default=None,
-                    help="override run_name (results/<run_name>/)")
-    args = ap.parse_args()
+ARCHITECTURES = (
+    "single",
+    "multi_homogeneous",
+    "multi_orchestrator_writes",
+    "multi_transaction_reads",
+    "multi_stateful_digest",
+    "multi_stateful_full",
+    "multi_stateful_ledger",
+)
 
-    cfg = load_config(args.config)
+
+def build_parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("config", type=Path)
+    ap.add_argument("--framework", choices=("langgraph", "openai_sdk"))
+    ap.add_argument("--architecture", choices=ARCHITECTURES)
+    ap.add_argument("--trials", type=int, help="override num_trials")
+    ap.add_argument("--tasks", type=int,
+                    help="use only the first N task indices (quick checks)")
+    ap.add_argument("--run-name", help="override results/<run_name>/")
+    ap.add_argument("--concurrency", type=int,
+                    help="episodes to run at once (default 1). Episodes are "
+                         "independent; latency is not comparable across "
+                         "different values.")
+    return ap
+
+
+def apply_overrides(cfg, args):
+    """CLI beats config. Returns the config, mutated."""
+    if args.framework:
+        cfg.framework = args.framework
+    if args.architecture:
+        cfg.architecture = args.architecture
     if args.trials is not None:
         cfg.num_trials = args.trials
-    if args.run_name:
-        cfg.run_name = args.run_name
+    if args.tasks is not None:
+        cfg.task_indices = cfg.task_indices[:args.tasks]
+    if args.concurrency is not None:
+        cfg.concurrency = args.concurrency
+    cfg.run_name = (args.run_name or
+                    f"{cfg.task_split}_{cfg.framework}_{cfg.architecture}")
+    # fail before spending anything if a model has no price
+    unpriced = [s.name for s in cfg.models.values() if s.name not in cfg.pricing]
+    if unpriced:
+        sys.exit(f"no pricing entry for {unpriced}; cost would be logged as 0. "
+                 f"Add it to '{args.config}' under pricing:")
+    get_solver(cfg.framework, cfg.architecture)   # fail fast on a bad pairing
+    return cfg
+
+
+if __name__ == "__main__":
+    args = build_parser().parse_args()
+    cfg = apply_overrides(load_config(args.config), args)
     print(f"[{cfg.run_name}] {cfg.framework}/{cfg.architecture} "
           f"{len(cfg.task_indices)} tasks x {cfg.num_trials} trials "
-          f"= {len(cfg.task_indices) * cfg.num_trials} episodes")
+          f"= {len(cfg.task_indices) * cfg.num_trials} episodes "
+          f"(concurrency {cfg.concurrency}, "
+          f"max {cfg.max_delegations} delegations/episode)")
     run(cfg)

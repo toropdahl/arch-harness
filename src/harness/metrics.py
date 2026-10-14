@@ -53,8 +53,15 @@ class ServingMeter:
     async def _on_request_async(self, request: httpx.Request) -> None:
         self._on_request(request)
 
-    def _record(self, request: httpx.Request, body: bytes) -> None:
+    def _record(self, request: httpx.Request, body: bytes,
+                status: int = 200) -> None:
         if "/chat/completions" not in str(request.url):
+            return
+        # Only successful completions are billable calls. A 429 or 5xx carries
+        # no usage block, so recording it would add a zero-token CallRecord and
+        # inflate n_llm_calls. Harmless when requests are serial and rare;
+        # under concurrency, rate-limit responses are neither.
+        if not 200 <= status < 300:
             return
         t0 = request.extensions.get("_t0")
         latency = time.perf_counter() - t0 if t0 is not None else float("nan")
@@ -77,11 +84,11 @@ class ServingMeter:
 
     def _on_response_sync(self, response: httpx.Response) -> None:
         response.read()
-        self._record(response.request, response.content)
+        self._record(response.request, response.content, response.status_code)
 
     async def _on_response_async(self, response: httpx.Response) -> None:
         await response.aread()
-        self._record(response.request, response.content)
+        self._record(response.request, response.content, response.status_code)
 
     def make_sync_client(self) -> httpx.Client:
         return httpx.Client(

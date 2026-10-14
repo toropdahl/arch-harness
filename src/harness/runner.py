@@ -17,9 +17,11 @@ import dataclasses
 import json
 import random
 import statistics
+import threading
 import time
 import traceback
 from datetime import datetime, timezone
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import yaml
@@ -43,26 +45,45 @@ def run(cfg: RunConfig) -> Path:
     solver = get_solver(cfg.framework, cfg.architecture)
     episodes_path = out / "episodes.jsonl"
 
-    results = []
+    # cfg.seed is deliberately not applied to Python's RNG: nothing in the
+    # agent path uses it, the nondeterminism lives in the model API, and
+    # run-to-run variance is a quantity we measure rather than suppress.
+    jobs = [(trial, task)
+            for trial in range(cfg.num_trials)
+            for task in cfg.task_indices]
+    results: list[dict] = []
+    lock = threading.Lock()
+
     with episodes_path.open("a") as f:
-        for trial in range(cfg.num_trials):
-            # NOTE: this seeds Python's RNG only. Nothing in the agent path
-            # uses it -- the nondeterminism is in the model API -- so trials
-            # genuinely differ and a run cannot be reproduced exactly. That is
-            # intentional: run-to-run variance is a quantity we measure.
-            random.seed(cfg.seed + trial)
-            for task_index in cfg.task_indices:
-                record = _run_episode(cfg, solver, task_index, trial)
-                record["run_id"] = run_id
+        def play(job: tuple[int, int]) -> dict:
+            trial, task_index = job
+            record = _run_episode(cfg, solver, task_index, trial)
+            record["run_id"] = run_id
+            # one writer at a time: episodes run concurrently but the JSONL and
+            # the progress line must stay intact
+            with lock:
                 f.write(json.dumps(record) + "\n")
                 f.flush()
                 results.append(record)
                 print(
-                    f"[{cfg.run_name}] trial={trial} task={task_index} "
+                    f"[{cfg.run_name}] {len(results)}/{len(jobs)} "
+                    f"trial={trial} task={task_index} "
                     f"reward={record['reward']} "
                     f"cost=${record['metrics']['cost_usd']:.4f} "
                     f"({record['terminated_by']})"
                 )
+            return record
+
+        if cfg.concurrency > 1:
+            with ThreadPoolExecutor(max_workers=cfg.concurrency) as pool:
+                list(pool.map(play, jobs))
+        else:
+            for job in jobs:
+                play(job)
+
+    # episodes finish out of order under concurrency; the summary does not care
+    # but a readable results list does
+    results.sort(key=lambda r: (r["trial"], r["task_index"]))
 
     summary = _summarize(results)
     summary["run_id"] = run_id
@@ -106,6 +127,7 @@ def _run_episode(cfg: RunConfig, solver, task_index: int, trial: int) -> dict:
         "n_agent_turns": ep.n_agent_turns,
         "n_tool_calls": ep.n_tool_calls,
         "n_delegations": ep.n_delegations,
+        "n_delegations_refused": ep.n_delegations_refused,
         "reward_info": ep.reward_info,
         "user_cost": ep.user_cost,
         "metrics": metrics,
@@ -149,6 +171,16 @@ def _summarize(results: list[dict]) -> dict:
     if n == 0:
         return {"n_episodes": 0}
 
+    # episodes lost to provider rate limits are measurement artifacts: they are
+    # counted and reported, but excluded from the success estimate, because
+    # scoring them 0 penalises whichever arm makes the most LLM calls
+    rate_limited = [r for r in results if r["terminated_by"] == "rate_limited"]
+    scored = [r for r in results if r["terminated_by"] != "rate_limited"]
+    if not scored:
+        return {"n_episodes": n, "n_rate_limited": len(rate_limited),
+                "error": "every episode was rate limited"}
+    results = scored
+
     reward_by_task = _per_task(results, lambda r: r["reward"])
     task_means = [statistics.fmean(v) for v in reward_by_task.values()]
     cost_by_task = _per_task(results, lambda r: r["metrics"]["cost_usd"])
@@ -163,6 +195,8 @@ def _summarize(results: list[dict]) -> dict:
 
     return {
         "n_episodes": n,
+        "n_scored_episodes": len(results),
+        "n_rate_limited": len(rate_limited),
         "n_tasks": len(reward_by_task),
         "n_trials": len(trials),
         # task is the unit of analysis; identical to the flat episode mean
@@ -180,6 +214,8 @@ def _summarize(results: list[dict]) -> dict:
         "mean_wall_time_s": sum(r["metrics"]["wall_time_s"] for r in results) / n,
         "mean_llm_calls": sum(r["metrics"]["n_llm_calls"] for r in results) / n,
         "mean_delegations": sum(r["n_delegations"] for r in results) / n,
+        "episodes_hitting_delegation_cap": sum(
+            1 for r in results if r.get("n_delegations_refused", 0)),
         "mean_user_cost_usd": (
             sum(r["user_cost"] or 0.0 for r in results) / n
         ),

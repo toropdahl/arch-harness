@@ -39,9 +39,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from mock_openai import MockOpenAIServer, text_response, tool_call_response
 
 from harness.architectures.multi_common import (
-    LOOKUP, ORCHESTRATOR_WRITES, READ_PREFIXES, STRICT, SUPERVISOR,
-    TRANSACTION, TRANSACTION_READS,
+    LOOKUP, MEMORY_DIGEST, MEMORY_FULL, MEMORY_NONE, ORCHESTRATOR_WRITES,
+    READ_PREFIXES, STRICT, SUPERVISOR, TRANSACTION, TRANSACTION_READS,
 )
+
+MEMORY_LEDGER = "ledger"   # digest conversation + attempt ledger
 
 AGENT_MODEL = "mock-agent"
 TASK_INDEX = 0
@@ -63,26 +65,42 @@ def ground_truth_actions(task_index: int):
     return reads, writes
 
 
-def build_scripts(task_index: int, layout: str) -> dict[str, list[dict]]:
-    """One script per role. Each entry is one model response."""
+def build_scripts(task_index: int, layout: str,
+                  split_lookup: bool = False) -> dict[str, list[dict]]:
+    """One script per role. Each entry is one model response.
+
+    split_lookup sends two lookup delegations instead of one, which is what
+    gives a stateful worker a second turn to remember anything into.
+    """
     reads, writes = ground_truth_actions(task_index)
     report = text_response("STATUS: DONE\nFACTS: see tool output\nMISSING: NONE")
 
-    scripts: dict[str, list[dict]] = {
-        LOOKUP: [tool_call_response(a.name, a.kwargs) for a in reads] + [report],
-    }
+    if split_lookup:
+        half = max(1, len(reads) // 2)
+        lookup_script = (
+            [tool_call_response(a.name, a.kwargs) for a in reads[:half]]
+            + [report]
+            + [tool_call_response(a.name, a.kwargs) for a in reads[half:]]
+            + [report])
+    else:
+        lookup_script = [tool_call_response(a.name, a.kwargs)
+                         for a in reads] + [report]
+    scripts: dict[str, list[dict]] = {LOOKUP: lookup_script}
+    n_lookups = 2 if split_lookup else 1
+    lookups = [tool_call_response(
+        "call_lookup_agent",
+        {"instruction": f"Look up the order and items (part {i})."})
+        for i in range(1, n_lookups + 1)]
+
     if layout == ORCHESTRATOR_WRITES:
         # the supervisor performs the writes itself
         scripts[SUPERVISOR] = (
-            [tool_call_response("call_lookup_agent",
-                                {"instruction": "Look up the order and items."})]
+            lookups
             + [tool_call_response(a.name, a.kwargs) for a in writes]
             + [text_response("Your exchange has been processed. Anything else?")]
         )
     else:
-        scripts[SUPERVISOR] = [
-            tool_call_response("call_lookup_agent",
-                               {"instruction": "Look up the order and items."}),
+        scripts[SUPERVISOR] = lookups + [
             tool_call_response("call_transaction_agent",
                                {"instruction": "Perform the exchange."}),
             text_response("Your exchange has been processed. Anything else?"),
@@ -93,15 +111,21 @@ def build_scripts(task_index: int, layout: str) -> dict[str, list[dict]]:
     return scripts
 
 
-def run(framework: str, layout: str, task_index: int):
+def run(framework: str, layout: str, task_index: int,
+        memory: str = MEMORY_NONE):
     from harness.architectures import get_solver
     from harness.config import ModelSpec, RunConfig
     from harness.runner import _run_episode
 
-    architecture = {STRICT: "multi_homogeneous",
-                    ORCHESTRATOR_WRITES: "multi_orchestrator_writes",
-                    TRANSACTION_READS: "multi_transaction_reads"}[layout]
-    scripts = build_scripts(task_index, layout)
+    architecture = {
+        (STRICT, MEMORY_NONE): "multi_homogeneous",
+        (STRICT, MEMORY_FULL): "multi_stateful_full",
+        (STRICT, MEMORY_DIGEST): "multi_stateful_digest",
+        (STRICT, MEMORY_LEDGER): "multi_stateful_ledger",
+        (ORCHESTRATOR_WRITES, MEMORY_NONE): "multi_orchestrator_writes",
+        (TRANSACTION_READS, MEMORY_NONE): "multi_transaction_reads",
+    }[(layout, memory)]
+    scripts = build_scripts(task_index, layout, split_lookup=True)
     server = MockOpenAIServer(AGENT_MODEL, [], OPENING,
                               role_scripts=scripts).start()
     # point the tau-bench user simulator (litellm) at the mock too
@@ -110,7 +134,7 @@ def run(framework: str, layout: str, task_index: int):
     os.environ["OPENAI_API_KEY"] = "mock"
     try:
         cfg = RunConfig(
-            run_name=f"e2e_multi_{framework}_{layout}",
+            run_name=f"e2e_multi_{framework}_{layout}_{memory}",
             framework=framework,
             architecture=architecture,
             env="retail",
@@ -133,19 +157,21 @@ def run(framework: str, layout: str, task_index: int):
     return record, server
 
 
-def check(framework: str, layout: str, task_index: int) -> bool:
-    print(f"=== {framework} / {layout} / task {task_index}")
-    rec, server = run(framework, layout, task_index)
+def check(framework: str, layout: str, task_index: int,
+          memory: str = MEMORY_NONE) -> bool:
+    print(f"=== {framework} / {layout} / memory={memory} / task {task_index}")
+    rec, server = run(framework, layout, task_index, memory)
     roles = {c["role"] for c in rec["calls"]}
     expected_roles = ({SUPERVISOR, LOOKUP} if layout == ORCHESTRATOR_WRITES
                       else {SUPERVISOR, LOOKUP, TRANSACTION})
-    expected_delegations = 1 if layout == ORCHESTRATOR_WRITES else 2
+    expected_delegations = 2 if layout == ORCHESTRATOR_WRITES else 3
 
     print(f"    reward={rec['reward']}  terminated_by={rec['terminated_by']}  "
           f"delegations={rec['n_delegations']}  tool_calls={rec['n_tool_calls']}")
     print(f"    llm calls by role: "
           f"{ {r: sum(1 for c in rec['calls'] if c['role'] == r) for r in sorted(roles)} }")
     print(f"    mock served: {server.served}")
+    print(f"    messages per lookup request: {server.msgs_seen.get(LOOKUP)}")
 
     failures = []
     if rec["error"]:
@@ -162,6 +188,25 @@ def check(framework: str, layout: str, task_index: int) -> bool:
                         f"!= {sorted(expected_roles)}")
     if server.overruns:
         failures.append(f"roles overran their script: {server.overruns}")
+
+    # memory check: split the lookup worker's requests into delegations (a
+    # delegation boundary is where the message count drops) and compare how
+    # much context each one STARTED with. Stateless must restart at the same
+    # size; stateful must start larger because its history was prepended.
+    seen = server.msgs_seen.get(LOOKUP, [])
+    reads, _ = ground_truth_actions(task_index)
+    first_delegation_requests = max(1, len(reads) // 2) + 1   # reads + report
+    if len(seen) <= first_delegation_requests:
+        failures.append(f"only one lookup delegation reached the model "
+                        f"({len(seen)} requests); memory cannot be exercised")
+    else:
+        first, second = seen[0], seen[first_delegation_requests]
+        if memory == MEMORY_NONE and second != first:
+            failures.append(f"stateless worker carried context between "
+                            f"delegations: started at {first} then {second}")
+        if memory != MEMORY_NONE and second <= first:
+            failures.append(f"stateful worker ({memory}) did not carry "
+                            f"history: started at {first} then {second}")
     # the delegation log must pair up
     traj = rec["trajectory"]
     starts = [s for s in traj if s["role"] == "delegation_start"]
@@ -186,6 +231,9 @@ def main() -> None:
     ap.add_argument("--layout", default=STRICT,
                     choices=(STRICT, ORCHESTRATOR_WRITES, TRANSACTION_READS,
                              "all"))
+    ap.add_argument("--memory", default=MEMORY_NONE,
+                    choices=(MEMORY_NONE, MEMORY_FULL, MEMORY_DIGEST,
+                             MEMORY_LEDGER, "all"))
     ap.add_argument("--task", type=int, default=TASK_INDEX)
     args = ap.parse_args()
 
@@ -194,10 +242,15 @@ def main() -> None:
     layouts = ((STRICT, ORCHESTRATOR_WRITES, TRANSACTION_READS)
                if args.layout == "all" else (args.layout,))
 
+    memories = ((MEMORY_NONE, MEMORY_DIGEST, MEMORY_FULL, MEMORY_LEDGER)
+                if args.memory == "all" else (args.memory,))
     results = {}
     for fw in frameworks:
         for lo in layouts:
-            results[f"{fw}/{lo}"] = check(fw, lo, args.task)
+            for mem in memories:
+                if mem != MEMORY_NONE and lo != STRICT:
+                    continue  # memory arms are registered on strict only
+                results[f"{fw}/{lo}/{mem}"] = check(fw, lo, args.task, mem)
     print("\nRESULT:", results)
     sys.exit(0 if all(results.values()) else 1)
 

@@ -71,6 +71,7 @@ async def _solve_async(session: TauSession, cfg: RunConfig,
         base_url=spec.base_url,
         api_key=spec.api_key,
         http_client=meter.make_async_client(),
+        max_retries=spec.max_retries,
     )
     model = OpenAIChatCompletionsModel(model=spec.name, openai_client=client)
     agent = Agent(

@@ -42,6 +42,7 @@ def make_metered_llm(spec, meter: ServingMeter) -> ChatOpenAI:
         api_key=spec.api_key,
         http_client=meter.make_sync_client(),
         http_async_client=meter.make_async_client(),
+        max_retries=spec.max_retries,
     )
     if spec.temperature is not None:
         kwargs["temperature"] = spec.temperature

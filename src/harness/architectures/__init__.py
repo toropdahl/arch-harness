@@ -19,31 +19,17 @@ from ..tau_adapter import TauSession
 SolveFn = Callable[[TauSession, RunConfig, dict[str, ServingMeter]], None]
 
 
-# --- step budgets, stated in model calls -----------------------------------
-# The two frameworks count budgets in different units, so expressing the limit
-# directly in either one silently gives the arms unequal rope: LangGraph's
-# recursion_limit counts graph steps (a tool call is two: the model decides,
-# the tool node runs) while the SDK's max_turns counts AI invocations. With
-# both set to 70, the SDK agent got twice the model calls, and it recorded
-# zero budget deaths where LangGraph recorded one per arm.
-#
-# The budget is therefore defined once, in model calls, and converted here.
-# Both frameworks import these, so the two cannot drift apart.
-
-def agent_call_budget(max_turns: int) -> int:
-    """Model calls one agent may make within a single customer turn."""
-    return 2 * max_turns + 10
-
-
-def langgraph_recursion_limit(max_turns: int) -> int:
-    """agent_call_budget in LangGraph graph steps: each model call may be
-    followed by a tool node, plus one final step."""
-    return 2 * agent_call_budget(max_turns) + 1
-
-
-def sdk_max_turns(max_turns: int) -> int:
-    """agent_call_budget in SDK turns: one turn is one AI invocation."""
-    return agent_call_budget(max_turns)
+# Budgets live in limits.py; re-exported here because every solver already
+# imports from this module.
+from .limits import (  # noqa: E402,F401
+    MAX_DELEGATIONS,
+    MAX_WORKER_STEPS,
+    agent_call_budget,
+    langgraph_recursion_limit,
+    sdk_max_turns,
+    worker_max_turns_sdk,
+    worker_step_limit_langgraph,
+)
 
 _REGISTRY: dict[tuple[str, str], SolveFn] = {}
 
@@ -59,9 +45,11 @@ def get_solver(framework: str, architecture: str) -> SolveFn:
     # import implementations lazily so a missing optional dep only breaks
     # the runs that need it
     if framework == "langgraph":
-        from . import langgraph_single, langgraph_multi  # noqa: F401
+        from . import (langgraph_single, langgraph_multi,  # noqa: F401
+                       langgraph_stateful)  # noqa: F401
     elif framework == "openai_sdk":
-        from . import openai_sdk_single, openai_sdk_multi  # noqa: F401
+        from . import (openai_sdk_single, openai_sdk_multi,  # noqa: F401
+                       openai_sdk_stateful)  # noqa: F401
     try:
         return _REGISTRY[(framework, architecture)]
     except KeyError:

@@ -30,20 +30,23 @@ its own ServingMeter, so cost per role is logged separately.
 from __future__ import annotations
 
 from langchain.agents import create_agent
-from langchain_core.messages import HumanMessage
+from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.tools import StructuredTool
 from langgraph.errors import GraphRecursionError
 
-from . import langgraph_recursion_limit, register
+from . import (langgraph_recursion_limit, register,
+               worker_step_limit_langgraph)
 from .langgraph_single import _make_tools, final_text, make_metered_llm
 from ..config import RunConfig
 from ..metrics import ServingMeter
 from ..tau_adapter import TauSession
 from .multi_common import (
     MAX_WORKER_STEPS,
+    MEMORY_NONE,
     ORCHESTRATOR_WRITES,
     STRICT,
     TRANSACTION_READS,
+    WorkerMemory,
     SUPERVISOR,
     WORKER_FOR_DELEGATION_TOOL,
     WORKERS_FOR_LAYOUT,
@@ -54,10 +57,9 @@ from .multi_common import (
     worker_prompt,
 )
 
-# MAX_WORKER_STEPS is a tool-call budget; LangGraph counts graph *steps*.
-# One tool call is two steps (the model decides, the tool node runs) and the
-# closing message is one more.
-WORKER_STEP_LIMIT = 2 * MAX_WORKER_STEPS + 1
+# converted from MAX_WORKER_STEPS in limits.py, so the two frameworks cannot
+# drift apart on what "one delegation's budget" means
+WORKER_STEP_LIMIT = worker_step_limit_langgraph()
 
 
 def _make_llm(cfg: RunConfig, role: str, meters: dict[str, ServingMeter]):
@@ -76,7 +78,7 @@ def _make_llm(cfg: RunConfig, role: str, meters: dict[str, ServingMeter]):
 
 def _make_worker_agent(role: str, session: TauSession,
                        groups: dict[str, list[dict]], llm,
-                       layout: str = STRICT):
+                       layout: str = STRICT, memory: str = MEMORY_NONE):
     """Build one worker: its slice of the domain tools + the worker prompt.
 
     Built once per episode and reused across delegations. That is safe
@@ -90,27 +92,47 @@ def _make_worker_agent(role: str, session: TauSession,
         tools=_make_tools(session, tools_for_role(groups, role, layout)),
         # role-specific policy + a frame telling the worker how to read the
         # second-person language the policy still contains
-        system_prompt=worker_prompt(role, session.wiki),
+        system_prompt=worker_prompt(role, session.wiki, memory),
     )
     return agent.with_config(recursion_limit=WORKER_STEP_LIMIT)
 
 
 def _run_worker(role: str, instruction: str, agent,
-                session: TauSession) -> str:
-    """One stateless delegation: one instruction in, one text report out.
+                session: TauSession, memory: WorkerMemory) -> str:
+    """One delegation: one instruction in, one text report out.
 
-    Statelessness lives in the message list below: every delegation starts
-    from a single instruction, with no memory of earlier ones.
+    Whether the worker is stateless lives entirely in the message list below.
+    With MEMORY_NONE it starts from a single instruction every time; otherwise
+    its retained history is prepended.
 
     Failures are returned as text rather than raised. A worker that loops or
     errors must not kill the episode: the supervisor reads the problem as a
     tool result and can react, so the episode still reaches a real tau-bench
     reward instead of being logged as agent_error with reward 0.
     """
+    if session.delegations_exhausted:
+        # the cap is a cost ceiling, not a failure: report it so the supervisor
+        # wraps up with the customer instead of the episode dying outright
+        session.log_delegation_refused(role)
+        return (f"Error: this conversation has used its budget of "
+                f"{session.max_delegations} delegations. No further delegation "
+                f"is possible. Answer the customer with what you already know, "
+                f"or escalate to a human agent.")
+
     session.log_delegation_start(role, instruction)
+    turn = HumanMessage(content=instruction)
+    # preamble is live context only: it is regenerated from the session
+    # trajectory each delegation and deliberately never stored in history
+    preamble = memory.preamble(role, session)
+    prior = memory.history(role)
+    if preamble:
+        session.log_memory_injection(role, preamble)
+        prior = prior + [HumanMessage(content=preamble)]
     try:
-        state = agent.invoke({"messages": [HumanMessage(content=instruction)]})
+        state = agent.invoke({"messages": prior + [turn]})
         report = final_text(state["messages"])
+        memory.update(role, full=state["messages"],
+                      digest=[turn, AIMessage(content=report)])
     except GraphRecursionError:
         report = (f"Error: the {role} agent hit its {MAX_WORKER_STEPS}-step "
                   f"budget without finishing. Send a smaller instruction.")
@@ -121,6 +143,7 @@ def _run_worker(role: str, instruction: str, agent,
 
 
 def _make_delegation_tools(worker_agents: dict, session: TauSession,
+                           memory: WorkerMemory,
                            layout: str = STRICT) -> list[StructuredTool]:
     """The supervisor's only route to the database: one tool per worker.
 
@@ -137,7 +160,7 @@ def _make_delegation_tools(worker_agents: dict, session: TauSession,
 
         def _call(_role=role, **kwargs) -> str:
             return _run_worker(_role, kwargs.get("instruction", ""),
-                               worker_agents[_role], session)
+                               worker_agents[_role], session, memory)
 
         tools.append(
             StructuredTool(
@@ -153,7 +176,7 @@ def _make_delegation_tools(worker_agents: dict, session: TauSession,
 def _make_supervisor_agent(session: TauSession, cfg: RunConfig,
                            groups: dict[str, list[dict]],
                            worker_agents: dict, llm,
-                           layout: str = STRICT):
+                           memory: WorkerMemory, layout: str = STRICT):
     """Build the supervisor: delegation tools + escalate/think, no data tools.
 
     tools_for_role(SUPERVISOR) is deliberately tiny (transfer_to_human_agents
@@ -161,12 +184,12 @@ def _make_supervisor_agent(session: TauSession, cfg: RunConfig,
     delegation tool, which is what makes the architecture's coordination
     cost show up in the token counts.
     """
-    tools = (_make_delegation_tools(worker_agents, session, layout)
+    tools = (_make_delegation_tools(worker_agents, session, memory, layout)
              + _make_tools(session, tools_for_role(groups, SUPERVISOR, layout)))
     agent = create_agent(
         model=llm,
         tools=tools,
-        system_prompt=supervisor_prompt(layout, session.wiki),
+        system_prompt=supervisor_prompt(layout, session.wiki, memory.mode),
     )
     # Same budget the single-agent baseline uses, for comparability.
     return agent.with_config(
@@ -197,16 +220,25 @@ def solve_transaction_reads(session: TauSession, cfg: RunConfig,
 
 
 def _solve(session: TauSession, cfg: RunConfig,
-           meters: dict[str, ServingMeter], layout: str) -> None:
+           meters: dict[str, ServingMeter], layout: str,
+           memory: WorkerMemory | None = None) -> None:
+    """Shared by every langgraph multi-agent arm.
+
+    `memory` is supplied by the stateful arms (see langgraph_stateful.py);
+    stateless arms get a WorkerMemory that returns nothing.
+    """
     groups = partition_tools(session.tools_info)
+    # built per episode, so memory never leaks between tasks
+    memory = memory if memory is not None else WorkerMemory(MEMORY_NONE)
     worker_agents = {
         role: _make_worker_agent(role, session, groups,
-                                 _make_llm(cfg, role, meters), layout)
+                                 _make_llm(cfg, role, meters), layout,
+                                 memory.mode)
         for role in WORKERS_FOR_LAYOUT[layout]
     }
     supervisor = _make_supervisor_agent(
         session, cfg, groups, worker_agents,
-        _make_llm(cfg, SUPERVISOR, meters), layout
+        _make_llm(cfg, SUPERVISOR, meters), memory, layout
     )
 
     # Identical to langgraph_single.solve from here down: only the agent
