@@ -44,9 +44,15 @@ vllm serve Qwen/Qwen2.5-72B-Instruct --port 8000
 
 ## Running
 
+One config carries the environment and task set; the arm is chosen on the
+command line, and `run.py` refuses to start if a model has no pricing entry.
+
 ```bash
-python scripts/run.py configs/smoke_langgraph_single_retail.yaml
-python scripts/run.py configs/smoke_openai_sdk_single_retail.yaml
+python scripts/run.py configs/retail_dev.yaml \
+    --framework langgraph --architecture multi_homogeneous --trials 3
+
+python scripts/sweep.py configs/retail_dev.yaml --trials 3 --parallel
+python scripts/sweep.py configs/retail_test.yaml --trials 3 --dry-run
 ```
 
 Output per run in `results/<run_name>/`: `config.yaml` (snapshot),
@@ -62,12 +68,18 @@ src/harness/
   metrics.py        serving-layer token/latency capture
   runner.py         trials loop, JSONL logging, summaries
   architectures/    one solver per (framework, architecture)
-    multi_common.py       roles, tool partition, role-specific policy slices,
-                          COORDINATION_PROTOCOL -- shared by both frameworks
+    multi_common.py       thin facade: the public surface both frameworks import
+    roles.py              roles, tool partition, tool layouts
+    policy.py             per-role slicing of the domain policy
+    memory.py             memory modes, WorkerMemory, the attempt ledger
+    prompts.py            role frame, COORDINATION_PROTOCOL, prompt assembly
+    limits.py             worker steps, delegations, per-agent call budget
     langgraph_single.py   langgraph / single
-    langgraph_multi.py    langgraph / multi_homogeneous + multi_orchestrator_writes
+    langgraph_multi.py    langgraph / stateless multi-agent arms
+    langgraph_stateful.py langgraph / stateful-worker arms
     openai_sdk_single.py  openai_sdk / single
-    openai_sdk_multi.py   openai_sdk / multi_homogeneous + multi_orchestrator_writes
+    openai_sdk_multi.py   openai_sdk / stateless multi-agent arms
+    openai_sdk_stateful.py openai_sdk / stateful-worker arms
 scripts/tools/
   check_partition.py   partition is complete, disjoint, correctly placed
   dump_wiki.py         write each domain policy out for reading
@@ -86,6 +98,22 @@ sits:
 | `multi_homogeneous` | no data tools | lookup (read) + transaction (write) | no |
 | `multi_orchestrator_writes` | the write tools | lookup (read) only | via lookup prose |
 | `multi_transaction_reads` | no data tools | lookup (read) + transaction (read+write) | yes |
+
+Worker memory is an orthogonal axis. Both stateful arms use the strict layout,
+so the only difference from `multi_homogeneous` is what a worker carries into
+its next delegation:
+
+| architecture | worker memory |
+|---|---|
+| `multi_stateful_full` | its entire transcript, tool output included |
+| `multi_stateful_digest` | its own earlier instructions and reports |
+| `multi_stateful_ledger` | digest, plus a ledger of every tool call already attempted and how each turned out |
+
+The stateful arms live in their own modules (`langgraph_stateful.py`,
+`openai_sdk_stateful.py`) and share everything else with the stateless arms, so
+worker memory is the only variable. Retained history is bounded; the ledger is
+live context regenerated from the session trajectory each delegation and never
+stored.
 
 The tau-bench wiki is written in second person to a single customer-facing
 agent, so handing it verbatim to a worker makes the worker believe it is
@@ -111,6 +139,7 @@ evaluation.
 - [x] multi-agent transaction-reads architecture (both frameworks)
 - [x] num_trials with task-clustered bootstrap intervals + frontier plot
 - [x] step budgets normalised across frameworks (model calls, not graph steps)
+- [x] stateful workers: digest and full memory (both frameworks)
 - [x] per-delegation logging, tau-bench reward-gate capture, user-simulator cost
 - [x] role-specific domain policy + shared coordination protocol
 - [ ] smoke test with real models: vLLM on the UiT GPU machines

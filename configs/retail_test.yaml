@@ -1,12 +1,21 @@
-# FULL TEST RUN. Arm D: transaction worker reads as well as writes.
-run_name: test_langgraph_txreads_retail
+# retail TEST split -- BASE config.
+#
+# Reported results only. Freeze prompts before running this.
+#
+# framework, architecture, trials and run_name are chosen on the command line,
+# so one file covers every arm instead of one file per arm:
+#
+#   python scripts/run.py configs/retail_test.yaml \
+#       --framework langgraph --architecture multi_homogeneous --trials 3
+#
+#   python scripts/sweep.py configs/retail_test.yaml --trials 3   # all arms
+#
+# run_name defaults to <split>_<framework>_<architecture>.
+run_name: retail_test
 framework: langgraph
-architecture: multi_transaction_reads
+architecture: single
 env: retail
 task_split: test
-num_trials: 3
-seed: 42
-max_turns: 30
 task_indices:
 - 0
 - 1
@@ -123,6 +132,9 @@ task_indices:
 - 112
 - 113
 - 114
+num_trials: 1
+seed: 42
+max_turns: 30
 models:
   agent:
     name: gpt-4o-mini
