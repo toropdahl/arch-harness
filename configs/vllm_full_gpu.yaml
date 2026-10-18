@@ -1,0 +1,64 @@
+# EVERYTHING ON THE GPU -- agent AND user simulator both served by vLLM.
+# No outbound network, no API key, no per-token spend.
+#
+#   python scripts/run.py configs/vllm_full_gpu.yaml \
+#       --framework langgraph --architecture single --concurrency 4
+#
+# READ THIS BEFORE REPORTING ANYTHING FROM IT
+#
+# The user simulator is part of tau-bench, not the system under test. Replacing
+# gpt-4o with a local model changes the benchmark itself: the simulated customer
+# behaves differently, so task difficulty changes and results are NOT comparable
+# with
+#   * the OpenAI runs in results/dev_* and results/cal_*
+#   * published tau-bench numbers
+# Treat the simulator as an experimental condition: state it, and hold it
+# identical across every arm you intend to compare.
+#
+# It also competes with the agent for the same GPU. Two models on one endpoint
+# roughly halves throughput, so retune --concurrency here rather than reusing a
+# value found with the simulator on OpenAI.
+run_name: vllm_full_gpu
+framework: langgraph
+architecture: single
+env: retail
+task_split: dev
+task_indices: [0, 5, 10]
+num_trials: 1
+seed: 42
+max_turns: 30
+max_delegations: 20
+max_episode_seconds: 420
+concurrency: 4
+
+models:
+  agent:
+    name: qwen3.5-397b
+    base_url: http://localhost:8000/v1
+    api_key_env: VLLM_API_KEY      # unset is fine; falls back to "EMPTY"
+    temperature: 0.0
+    max_retries: 8
+
+# The simulator goes to the same vLLM endpoint. The runner exports
+# OPENAI_API_BASE from user_base_url before any env is built, because tau-bench
+# resolves it through litellm's openai provider. The agent is unaffected: it
+# uses the explicit base_url above.
+user_model: qwen3.5-397b
+user_provider: openai
+user_strategy: llm
+user_base_url: http://localhost:8000/v1
+user_api_key_env: VLLM_API_KEY
+
+# USD per 1M tokens: an ASSUMED price for the local model, applied at analysis
+# time to logged token counts. PLACEHOLDER -- these are gpt-4o-mini's rates and
+# are wrong for a 397B model by a large factor. Any cost claim rests on this
+# number, so anchor it deliberately before reporting a frontier.
+#
+# vLLM does not report prompt_tokens_details.cached_tokens, so every prompt
+# token bills at full rate here; the OpenAI runs served ~91% from cache at half
+# price. Not directly comparable -- see notes/methodology.md.
+#
+# Note: user-simulator tokens are billed by litellm, not by this table, and
+# info.user_cost will likely report 0 for a model litellm does not price.
+pricing:
+  qwen3.5-397b: {input: 0.15, output: 0.60}

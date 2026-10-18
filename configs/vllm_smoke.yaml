@@ -1,0 +1,65 @@
+# vLLM SMOKE TEST -- 3 tasks, 1 trial, 1 arm. Verifies the GPU endpoint works
+# end to end before committing to a real run.
+#
+#   python scripts/run.py configs/vllm_smoke.yaml \
+#       --framework langgraph --architecture single --concurrency 1
+#
+# PREREQUISITE -- vLLM must be started with tool calling enabled, or every
+# agent emits plain text, never calls a tool, and every episode scores 0:
+#
+#   vllm serve <model-path> \
+#       --served-model-name qwen3.5-397b \
+#       --port 8000 \
+#       --enable-auto-tool-choice \
+#       --tool-call-parser hermes \
+#       --max-model-len 32768
+#
+# `name` below must equal the id the server reports at /v1/models; vLLM returns
+# an instant 404 on a mismatch. scripts/run.py preflights this and tells you
+# what the endpoint actually serves. The tool-call parser is model-family
+# specific -- check the vLLM docs for the Qwen3.5 family.
+run_name: vllm_smoke
+framework: langgraph
+architecture: single
+env: retail
+task_split: dev
+task_indices: [0, 5, 10]
+num_trials: 1
+seed: 42
+max_turns: 30
+max_delegations: 20
+max_episode_seconds: 420
+concurrency: 1
+
+models:
+  agent:
+    name: qwen3.5-397b
+    base_url: http://localhost:8000/v1
+    api_key_env: VLLM_API_KEY      # unset is fine; falls back to "EMPTY"
+    temperature: 0.0
+    max_retries: 8
+
+# The user simulator stays on the OpenAI API deliberately: it is part of the
+# benchmark, not the system under test. Swapping it changes what is being
+# measured and breaks comparability with both the earlier runs and published
+# tau-bench numbers. It costs ~$0.002/episode.
+user_model: gpt-4o
+user_provider: openai
+user_strategy: llm
+
+# USD per 1M tokens. For a local model this is an ASSUMED price, swept at
+# analysis time rather than by re-running -- cost is computed from the logged
+# token counts, never at runtime.
+#
+# PLACEHOLDER, and a load-bearing one: these are gpt-4o-mini's rates, which are
+# wrong for a 397B model by a large factor. Any cost comparison against the
+# OpenAI runs rests entirely on this number, so pick a defensible anchor before
+# reporting a frontier, and state it as an assumption.
+#
+# No cached_input entry: vLLM does not report
+# prompt_tokens_details.cached_tokens, so every prompt token bills at the full
+# rate here, whereas the OpenAI runs served ~91% of prompt tokens from cache at
+# half price. The two are NOT directly comparable on cost -- see
+# notes/methodology.md.
+pricing:
+  qwen3.5-397b: {input: 0.15, output: 0.60}
