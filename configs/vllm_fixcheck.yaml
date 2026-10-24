@@ -1,0 +1,52 @@
+# VERIFICATION RUN for the terminal-tool reward fix. Not a result.
+#
+# The bug: tau-bench's calculate_reward() replays the gold actions into
+# env.data and never restores the agent's state, so scoring an episode twice
+# compared gold against gold and r_actions passed automatically. The adapter
+# used to ignore `done` when transfer_to_human_agents fired, so every escalated
+# episode was scored twice. 178 episodes across 20 runs were affected, 158 of
+# them scoring 1.0.
+#
+# The 10 task_indices below are not the first 10 tasks: they are the tasks
+# observed to escalate in at least 3 of 17 previous runs, so this run is
+# guaranteed to exercise the terminal-tool path. Task 3 escalated in 13 of 17.
+# Picking the first 10 tasks instead would risk a run that proves nothing.
+#
+#   python scripts/run.py configs/vllm_fixcheck.yaml \
+#       --framework langgraph --architecture multi_homogeneous
+#   python scripts/tools/check_terminal_fix.py results/fixcheck/episodes.jsonl
+#
+# Expect: several episodes with terminated_by=terminal_tool, each with
+# reward == reward_at_terminal_tool and nothing after it in the trajectory.
+# Success rate here is meaningless -- these tasks are selected for escalation,
+# which correlates with failure. Do not quote it.
+run_name: fixcheck
+framework: langgraph
+architecture: multi_homogeneous
+env: retail
+task_split: test
+num_trials: 1
+seed: 42
+max_turns: 30
+max_delegations: 20
+max_episode_seconds: 3600
+concurrency: 8
+
+task_indices: [1, 3, 4, 6, 10, 12, 15, 18, 19, 25]
+
+models:
+  agent:
+    name: qwen3.5-397b
+    base_url: http://localhost:8000/v1
+    api_key_env: VLLM_API_KEY      # unset is fine; falls back to "EMPTY"
+    temperature: 0.0
+    max_retries: 8
+
+user_model: gpt-4o
+user_provider: openai
+user_strategy: llm
+
+# Placeholder rates, as in vllm_test.yaml. Irrelevant here: this run is a
+# correctness check, not a cost measurement.
+pricing:
+  qwen3.5-397b: {input: 0.15, output: 0.60}
