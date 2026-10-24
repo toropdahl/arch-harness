@@ -35,7 +35,8 @@ class EpisodeResult:
     reward: float             # 1.0 = success, 0.0 = failure (tau-bench)
     n_agent_turns: int        # respond-actions taken
     n_tool_calls: int
-    terminated_by: str        # "user_stop" | "turn_limit" | "agent_error"
+    terminated_by: str        # "user_stop" | "turn_limit" | "terminal_tool"
+                              # | "time_limit" | "rate_limited" | "agent_error"
     n_delegations: int = 0    # supervisor -> worker hand-offs (multi-agent only)
     n_delegations_refused: int = 0   # blocked by the per-episode cap
     reward_info: dict | None = None   # tau-bench's own breakdown of WHY reward
@@ -122,13 +123,33 @@ class TauSession:
         )
         if resp.done:
             # tau-bench treats some tools (transfer_to_human_agents) as
-            # terminal and scores the episode right there. The agent loop
-            # deliberately keeps running -- stopping it would be a behaviour
-            # change -- but record that it happened.
+            # terminal: env.step scores the episode right there and the episode
+            # is over. The session MUST stop here.
+            #
+            # Letting it continue -- which this adapter used to do, to avoid a
+            # "behaviour change" -- silently corrupted the reward. Env's
+            # calculate_reward() reloads the database and replays the gold
+            # actions to build the reference hash, and never restores the
+            # agent's state:
+            #
+            #     data_hash = self.get_data_hash()      # agent state
+            #     self.data = self.data_load_func()     # reset
+            #     for action in self.task.actions: self.step(action)
+            #     gt_data_hash = self.get_data_hash()   # env.data is now GOLD
+            #
+            # So after the terminal tool the live database held the gold state.
+            # Scoring again at ###STOP### then compared gold against gold and
+            # r_actions was automatically true. 178 episodes across 20 runs
+            # were affected and 158 of them scored 1.0, biasing results toward
+            # whichever arm escalated most -- the multi-agent arms.
+            self.done = True
+            self.reward = resp.reward
+            self.terminated_by = "terminal_tool"
+            self._capture_info(resp)
             self.trajectory.append(
                 {"role": "env_terminal", "name": name,
                  "reward_at_terminal_tool": resp.reward,
-                 "note": "terminal tool fired; session continued"}
+                 "note": "terminal tool fired; episode ended here"}
             )
         return observation
 
