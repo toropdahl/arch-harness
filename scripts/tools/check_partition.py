@@ -31,6 +31,7 @@ EXPECTED_GROUPS = {"lookup", "transaction", "shared", "orchestrator"}
 # Tools whose placement is a deliberate design decision, not a prefix rule.
 EXPECTED_PLACEMENT = {
     "think": "shared",                      # no-op scratchpad; every role gets it
+    "calculate": "shared",                  # pure arithmetic; every role gets it
     "transfer_to_human_agents": "orchestrator",  # escalation belongs to the supervisor
 }
 

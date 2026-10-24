@@ -168,17 +168,6 @@ follow these rules exactly; they are not suggestions.
   before you delegate that action again. You may not delegate the same action
   while any MISSING field is still unresolved.
 
-## Answering the customer
-- A specialist's FACTS line is the only place a value reaches you. When the
-  customer asked for a value -- a count, a quantity, a price, a total, a
-  status, an id, a date -- your reply must contain that value, stated
-  explicitly, exactly as the specialist reported it. Do not paraphrase it away
-  and do not replace it with a description.
-- Never tell the customer an action is complete without stating the outcome
-  they asked about. "Your return is processed" does not answer "how many items
-  are being returned".
-- If you do not have a value the customer asked for, obtain it before replying.
-
 ## Irreversible actions
 - Several actions can be performed only once per order and cannot be undone.
   A wrong one is permanent: it locks the order and the request can no longer

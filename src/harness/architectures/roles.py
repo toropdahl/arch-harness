@@ -19,7 +19,17 @@ WRITE_PREFIXES = ("cancel_", "exchange_", "modify_", "return_", "book_",
                   "update_", "send_")
 
 
-SHARED_TOOLS = {"think"}                      # no-op scratchpad: every role
+# Tools every role gets. Both are pure functions with no database access, so
+# sharing them does not breach "the supervisor holds no data tools".
+#   think      no-op scratchpad
+#   calculate  arithmetic. It matched READ_PREFIXES and so lived with the
+#              lookup worker, leaving the supervisor -- the only agent that
+#              composes the customer reply, and therefore the only one needing
+#              totals -- unable to compute without a delegation round-trip.
+#              Measured before this change: calculate used in 0/115 episodes,
+#              while wrong arithmetic was the dominant output-gate failure
+#              (e.g. 918.45 stated where 918.43 was required).
+SHARED_TOOLS = {"think", "calculate"}
 
 
 ORCHESTRATOR_TOOLS = {"transfer_to_human_agents"}  # escalation: supervisor only
@@ -197,8 +207,7 @@ TRANSACTION_VERIFY = "transaction_verify"
 
 # the reads a write-capable agent needs to check its own preconditions:
 # the state of the entities it is about to change, and arithmetic
-VERIFY_TOOLS = {"get_order_details", "get_user_details", "get_product_details",
-                "calculate"}
+VERIFY_TOOLS = {"get_order_details", "get_user_details", "get_product_details"}
 
 
 WORKERS_FOR_LAYOUT = {
