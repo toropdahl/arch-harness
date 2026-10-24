@@ -41,6 +41,7 @@ from mock_openai import MockOpenAIServer, text_response, tool_call_response
 from harness.architectures.multi_common import (
     LOOKUP, MEMORY_DIGEST, MEMORY_FULL, MEMORY_NONE, ORCHESTRATOR_WRITES,
     READ_PREFIXES, STRICT, SUPERVISOR, TRANSACTION, TRANSACTION_READS,
+    TRANSACTION_VERIFY,
 )
 
 MEMORY_LEDGER = "ledger"   # digest conversation + attempt ledger
@@ -124,6 +125,7 @@ def run(framework: str, layout: str, task_index: int,
         (STRICT, MEMORY_LEDGER): "multi_stateful_ledger",
         (ORCHESTRATOR_WRITES, MEMORY_NONE): "multi_orchestrator_writes",
         (TRANSACTION_READS, MEMORY_NONE): "multi_transaction_reads",
+        (TRANSACTION_VERIFY, MEMORY_NONE): "multi_transaction_verify",
     }[(layout, memory)]
     scripts = build_scripts(task_index, layout, split_lookup=True)
     server = MockOpenAIServer(AGENT_MODEL, [], OPENING,
@@ -230,7 +232,7 @@ def main() -> None:
                     choices=("openai_sdk", "langgraph", "both"))
     ap.add_argument("--layout", default=STRICT,
                     choices=(STRICT, ORCHESTRATOR_WRITES, TRANSACTION_READS,
-                             "all"))
+                             TRANSACTION_VERIFY, "all"))
     ap.add_argument("--memory", default=MEMORY_NONE,
                     choices=(MEMORY_NONE, MEMORY_FULL, MEMORY_DIGEST,
                              MEMORY_LEDGER, "all"))
@@ -239,8 +241,8 @@ def main() -> None:
 
     frameworks = (("openai_sdk", "langgraph") if args.framework == "both"
                   else (args.framework,))
-    layouts = ((STRICT, ORCHESTRATOR_WRITES, TRANSACTION_READS)
-               if args.layout == "all" else (args.layout,))
+    layouts = ((STRICT, ORCHESTRATOR_WRITES, TRANSACTION_READS,
+                TRANSACTION_VERIFY) if args.layout == "all" else (args.layout,))
 
     memories = ((MEMORY_NONE, MEMORY_DIGEST, MEMORY_FULL, MEMORY_LEDGER)
                 if args.memory == "all" else (args.memory,))

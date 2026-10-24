@@ -19,7 +19,8 @@ from harness.config import load_config
 
 RUN = Path(__file__).resolve().parent / "run.py"
 ARMS = ("single", "multi_homogeneous", "multi_orchestrator_writes",
-        "multi_transaction_reads", "multi_stateful_digest",
+        "multi_transaction_reads",
+    "multi_transaction_verify", "multi_stateful_digest",
         "multi_stateful_full", "multi_stateful_ledger")
 
 

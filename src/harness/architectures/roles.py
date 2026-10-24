@@ -91,9 +91,13 @@ def tools_for_role(groups: dict[str, list[dict]], role: str,
     orchestrator_writes  supervisor holds the write tools, so it commits exact
                          ids straight from its own context; the lookup worker
                          still absorbs the verbose read traffic.
-    transaction_reads    as strict, but the transaction worker also holds the
+    transaction_reads    as strict, but the transaction worker also holds ALL
                          read tools, so it can satisfy the policy's
                          read-before-write requirement itself.
+    transaction_verify   as transaction_reads, but only the reads that verify
+                         preconditions on the entities it mutates. Discovery
+                         (find_user_id_by_*) and catalog browsing
+                         (list_all_product_types) stay with lookup.
     """
     shared = groups[SHARED]
     if role == SUPERVISOR:
@@ -112,6 +116,12 @@ def tools_for_role(groups: dict[str, list[dict]], role: str,
             # modifying it; under STRICT this role cannot comply, so it writes
             # on unverified data. Here it can verify first.
             return groups[TRANSACTION] + groups[LOOKUP] + shared
+        if layout == TRANSACTION_VERIFY:
+            # only the reads that check preconditions on what it mutates;
+            # discovery and catalog browsing stay with the lookup worker
+            verify = [t for t in groups[LOOKUP]
+                      if t["function"]["name"] in VERIFY_TOOLS]
+            return groups[TRANSACTION] + verify + shared
         return groups[TRANSACTION] + shared
     raise ValueError(f"unknown role: {role!r}")
 
@@ -177,12 +187,25 @@ ORCHESTRATOR_WRITES = "orchestrator_writes"   # indirectly -- supervisor writes,
 
 #                                               and gets data via lookup prose
 TRANSACTION_READS = "transaction_reads"  # yes -- transaction worker reads too
+# yes, but only the reads that verify its own preconditions. The policy
+# requires checking an entity's state before mutating it; that needs get_* on
+# the entities being touched, not the discovery tools (find_user_id_by_*,
+# list_all_product_types) which belong to lookup. Giving the writer ALL reads
+# had no measurable effect (p=1.000, identical on 91/115 test tasks), so this
+# tests whether a *minimal, principled* read grant differs from both extremes.
+TRANSACTION_VERIFY = "transaction_verify"
+
+# the reads a write-capable agent needs to check its own preconditions:
+# the state of the entities it is about to change, and arithmetic
+VERIFY_TOOLS = {"get_order_details", "get_user_details", "get_product_details",
+                "calculate"}
 
 
 WORKERS_FOR_LAYOUT = {
     STRICT: (LOOKUP, TRANSACTION),
     ORCHESTRATOR_WRITES: (LOOKUP,),
     TRANSACTION_READS: (LOOKUP, TRANSACTION),
+    TRANSACTION_VERIFY: (LOOKUP, TRANSACTION),
 }
 
 

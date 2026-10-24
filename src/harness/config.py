@@ -60,12 +60,20 @@ class RunConfig:
     # NOT comparable across different concurrency levels; hold it constant
     # across arms if latency is reported.
     concurrency: int = 1
-    # Wall-clock ceiling per episode. The delegation cap bounds worker spend
-    # but not the supervisor's outer loop (up to max_turns customer turns, each
-    # allowing agent_call_budget model calls, with an accumulating message
-    # list). Set from the data: no successful episode has exceeded 339s, while
-    # failures have reached 1403s.
-    max_episode_seconds: int = 420
+    # Wall-clock ceiling per episode, for genuine runaways only.
+    #
+    # MUST be calibrated to the serving latency, not copied between setups. The
+    # old default of 420s came from OpenAI timings (no successful episode above
+    # 339s). On a local 397B model at concurrency 8 the mean episode is ~325s,
+    # so that same 420s truncated 87 of 345 episodes -- 25% -- and every one
+    # scored 0, dragging an apparent 0.80 success rate down to 0.60. Worse, 19
+    # tasks timed out on all three trials, so the loss was systematic rather
+    # than random.
+    #
+    # The delegation cap is the real bound on spend; this is only a backstop
+    # against an episode that will never finish, so err generous. The runner
+    # warns loudly if more than 5% of episodes are truncated.
+    max_episode_seconds: int = 1800
 
     # role -> ModelSpec. "agent" is required. Multi-agent heterogeneous runs
     # add e.g. "planner" and "worker". "user" is the tau-bench user simulator.
@@ -75,6 +83,17 @@ class RunConfig:
     user_model: str = "gpt-4o"
     user_provider: str = "openai"
     user_strategy: str = "llm"
+    # Where the user simulator's requests go. tau-bench calls
+    # litellm.completion(custom_llm_provider="openai"), which reads
+    # OPENAI_API_BASE from the environment, so the runner exports it when this
+    # is set. Keeping it in the config rather than relying on an exported
+    # variable preserves the "one YAML fully specifies a run" property: the
+    # snapshot records which simulator produced a result.
+    #
+    # The agent is unaffected either way -- it uses the explicit base_url in
+    # its ModelSpec.
+    user_base_url: str | None = None
+    user_api_key_env: str = "OPENAI_API_KEY"
 
     # model name -> {"input": USD per 1M tokens, "output": USD per 1M tokens}
     # Cost is computed in analysis from logged token counts, so the price

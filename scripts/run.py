@@ -23,6 +23,7 @@ ARCHITECTURES = (
     "multi_homogeneous",
     "multi_orchestrator_writes",
     "multi_transaction_reads",
+    "multi_transaction_verify",
     "multi_stateful_digest",
     "multi_stateful_full",
     "multi_stateful_ledger",
@@ -44,6 +45,41 @@ def build_parser() -> argparse.ArgumentParser:
                          "independent; latency is not comparable across "
                          "different values.")
     return ap
+
+
+def preflight_models(cfg) -> None:
+    """Check each endpoint actually serves the model the config names.
+
+    A wrong model name returns an instant 404 that every episode converts into
+    agent_error with zero LLM calls -- which looks like a code fault, not a
+    typo. Cheap to check once; expensive to discover three episodes in.
+
+    Advisory only when the endpoint cannot be listed: some gateways do not
+    expose /v1/models, and that is not a reason to refuse to run.
+    """
+    import httpx
+
+    for role, spec in cfg.models.items():
+        url = spec.base_url.rstrip("/") + "/models"
+        try:
+            r = httpx.get(url, timeout=10.0,
+                          headers={"Authorization": f"Bearer {spec.api_key}"})
+            r.raise_for_status()
+            served = [m.get("id") for m in (r.json().get("data") or [])]
+        except Exception as exc:
+            print(f"  note: could not list models at {url} ({type(exc).__name__});"
+                  f" skipping preflight for role '{role}'")
+            continue
+        if spec.name in served:
+            continue
+        shown = ", ".join(served[:8]) or "(none)"
+        sys.exit(
+            f"\nrole '{role}': endpoint {spec.base_url} does not serve "
+            f"'{spec.name}'.\n"
+            f"  it serves: {shown}{' ...' if len(served) > 8 else ''}\n"
+            f"  fix models.{role}.name (and the matching pricing key) in the "
+            f"config, or start the server with\n"
+            f"  --served-model-name {spec.name}")
 
 
 def apply_overrides(cfg, args):
@@ -72,6 +108,7 @@ def apply_overrides(cfg, args):
 if __name__ == "__main__":
     args = build_parser().parse_args()
     cfg = apply_overrides(load_config(args.config), args)
+    preflight_models(cfg)
     print(f"[{cfg.run_name}] {cfg.framework}/{cfg.architecture} "
           f"{len(cfg.task_indices)} tasks x {cfg.num_trials} trials "
           f"= {len(cfg.task_indices) * cfg.num_trials} episodes "

@@ -1,0 +1,77 @@
+# OUTPUT-GATED SUBGROUP: the 37 of 115 retail test tasks that require a
+# specific value to be stated to the customer (task.outputs non-empty).
+#
+# 37 tasks x 3 trials = 111 episodes per arm. Three trials because the whole
+# point is power: at 1 trial the single-vs-multi gap on this subgroup (5 vs 8
+# failures) gave Fisher p=0.54, i.e. nothing.
+#
+# This subgroup is PRE-SPECIFIED by the benchmark (it is simply the tasks whose
+# reward includes the r_outputs gate), not selected by looking at which tasks
+# an arm failed. That distinction is what keeps it a measurement rather than a
+# fishing expedition -- see the note in the run plan.
+#
+#   python scripts/run.py configs/vllm_gated.yaml --framework langgraph \
+#       --architecture multi_homogeneous
+run_name: vllm_gated
+framework: langgraph
+architecture: single
+env: retail
+task_split: test
+num_trials: 3
+seed: 42
+max_turns: 30
+max_delegations: 20
+max_episode_seconds: 3600
+concurrency: 8
+task_indices:
+- 2
+- 3
+- 4
+- 16
+- 19
+- 21
+- 24
+- 28
+- 29
+- 30
+- 31
+- 32
+- 34
+- 36
+- 37
+- 38
+- 39
+- 40
+- 43
+- 44
+- 45
+- 46
+- 47
+- 54
+- 59
+- 60
+- 62
+- 63
+- 67
+- 68
+- 70
+- 76
+- 89
+- 96
+- 104
+- 105
+- 109
+models:
+  agent:
+    name: qwen3.5-397b
+    base_url: http://localhost:8000/v1
+    api_key_env: VLLM_API_KEY
+    temperature: 0.0
+    max_retries: 8
+user_model: gpt-4o
+user_provider: openai
+user_strategy: llm
+pricing:
+  qwen3.5-397b:
+    input: 0.15
+    output: 0.6

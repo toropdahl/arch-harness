@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import os
 import random
 import statistics
 import threading
@@ -42,6 +43,16 @@ def run(cfg: RunConfig) -> Path:
     snapshot = dataclasses.asdict(cfg)
     snapshot["_run_id"] = run_id
     (out / "config.yaml").write_text(yaml.safe_dump(snapshot, sort_keys=False))
+    # redirect the user simulator before any env is constructed: tau-bench
+    # builds it inside get_env, and litellm resolves the endpoint from these
+    if cfg.user_base_url:
+        os.environ["OPENAI_API_BASE"] = cfg.user_base_url
+        os.environ["OPENAI_BASE_URL"] = cfg.user_base_url
+        os.environ.setdefault("OPENAI_API_KEY",
+                              os.environ.get(cfg.user_api_key_env) or "EMPTY")
+        print(f"[{cfg.run_name}] user simulator -> {cfg.user_base_url} "
+              f"({cfg.user_model})")
+
     solver = get_solver(cfg.framework, cfg.architecture)
     episodes_path = out / "episodes.jsonl"
 
@@ -65,13 +76,17 @@ def run(cfg: RunConfig) -> Path:
                 f.write(json.dumps(record) + "\n")
                 f.flush()
                 results.append(record)
-                print(
-                    f"[{cfg.run_name}] {len(results)}/{len(jobs)} "
-                    f"trial={trial} task={task_index} "
-                    f"reward={record['reward']} "
-                    f"cost=${record['metrics']['cost_usd']:.4f} "
-                    f"({record['terminated_by']})"
-                )
+                line = (f"[{cfg.run_name}] {len(results)}/{len(jobs)} "
+                        f"trial={trial} task={task_index} "
+                        f"reward={record['reward']} "
+                        f"cost=${record['metrics']['cost_usd']:.4f} "
+                        f"({record['terminated_by']})")
+                # surface the cause: a traceback buried in episodes.jsonl is
+                # invisible exactly when something is systematically wrong
+                cause = _error_cause(record["error"])
+                if cause:
+                    line += f"\n    {cause}"
+                print(line)
             return record
 
         if cfg.concurrency > 1:
@@ -87,6 +102,18 @@ def run(cfg: RunConfig) -> Path:
 
     summary = _summarize(results)
     summary["run_id"] = run_id
+    frac = summary.get("truncated_fraction") or 0.0
+    if frac > 0.05:
+        print(f"\n!!  {summary['n_truncated']}/{summary['n_episodes']} episodes "
+              f"({100*frac:.0f}%) were cut short by the harness "
+              f"({summary['n_time_limited']} time_limit, "
+              f"{summary['n_rate_limited']} rate_limited).")
+        print(f"!!  success_rate {summary['success_rate']:.3f} excludes them; "
+              f"counting them as failures gives "
+              f"{summary['success_rate_pessimistic']:.3f}.")
+        print(f"!!  Truncated episodes are usually the long ones, so neither "
+              f"number is trustworthy. Raise max_episode_seconds "
+              f"(currently {cfg.max_episode_seconds}s) and re-run.\n")
     (out / "summary.json").write_text(json.dumps(summary, indent=2))
     # keep a history: summary.json is overwritten by the next execution
     with (out / "summaries.jsonl").open("a") as f:
@@ -137,6 +164,25 @@ def _run_episode(cfg: RunConfig, solver, task_index: int, trial: int) -> dict:
     }
 
 
+def _error_cause(error: str | None, width: int = 200) -> str | None:
+    """The most informative line of a traceback.
+
+    LangGraph appends "During task with name 'model' and id ..." after the real
+    exception, so the last line of a traceback is usually the least useful one.
+    Prefer the deepest line that actually names an exception.
+    """
+    if not error:
+        return None
+    lines = [l.strip() for l in error.strip().splitlines() if l.strip()]
+    if not lines:
+        return None
+    useful = [l for l in lines
+              if not l.startswith(("During task with name", "File \"", "^",
+                                   "~", "Traceback"))
+              and ("Error" in l or "Exception" in l or "Exceeded" in l)]
+    return (useful[-1] if useful else lines[-1])[:width]
+
+
 def _per_task(results: list[dict], value) -> dict[int, list[float]]:
     """Group a per-episode value by task index."""
     out: dict[int, list[float]] = {}
@@ -171,14 +217,31 @@ def _summarize(results: list[dict]) -> dict:
     if n == 0:
         return {"n_episodes": 0}
 
-    # episodes lost to provider rate limits are measurement artifacts: they are
-    # counted and reported, but excluded from the success estimate, because
-    # scoring them 0 penalises whichever arm makes the most LLM calls
+    # Episodes the HARNESS cut short are measurement artifacts, not results.
+    # Two kinds: provider rate limits, and our own per-episode wall-clock cap.
+    # Scoring them 0 penalises whichever arm makes the most LLM calls, which is
+    # exactly the variable under test.
+    #
+    # Excluding them is not neutral either: a truncated episode is usually a
+    # LONG one, and long tasks are harder, so the excluded estimate is biased
+    # UPWARD. Both numbers are therefore reported -- success_rate over the
+    # episodes that ran to completion, and success_rate_pessimistic counting
+    # every truncation as a failure. The truth lies between them, and when
+    # truncation is common they are far apart and neither should be quoted
+    # alone.
+    truncated = [r for r in results
+                 if r["terminated_by"] in ("rate_limited", "time_limit")]
     rate_limited = [r for r in results if r["terminated_by"] == "rate_limited"]
-    scored = [r for r in results if r["terminated_by"] != "rate_limited"]
+    time_limited = [r for r in results if r["terminated_by"] == "time_limit"]
+    pessimistic = statistics.fmean(
+        statistics.fmean(v) for v in
+        _per_task(results, lambda r: r["reward"]).values())
+    scored = [r for r in results if r not in truncated]
     if not scored:
-        return {"n_episodes": n, "n_rate_limited": len(rate_limited),
-                "error": "every episode was rate limited"}
+        return {"n_episodes": n, "n_truncated": len(truncated),
+                "n_rate_limited": len(rate_limited),
+                "n_time_limited": len(time_limited),
+                "error": "every episode was cut short by the harness"}
     results = scored
 
     reward_by_task = _per_task(results, lambda r: r["reward"])
@@ -196,7 +259,11 @@ def _summarize(results: list[dict]) -> dict:
     return {
         "n_episodes": n,
         "n_scored_episodes": len(results),
+        "n_truncated": len(truncated),
+        "truncated_fraction": round(len(truncated) / n, 4),
         "n_rate_limited": len(rate_limited),
+        "n_time_limited": len(time_limited),
+        "success_rate_pessimistic": round(pessimistic, 4),
         "n_tasks": len(reward_by_task),
         "n_trials": len(trials),
         # task is the unit of analysis; identical to the flat episode mean
@@ -209,7 +276,6 @@ def _summarize(results: list[dict]) -> dict:
                                       if len(per_trial) > 1 else None),
         "cost_usd_sd_over_tasks": (round(statistics.stdev(cost_means), 6)
                                    if len(cost_means) > 1 else None),
-        "success_rate": sum(r["reward"] for r in results) / n,
         "mean_cost_usd": sum(r["metrics"]["cost_usd"] for r in results) / n,
         "mean_wall_time_s": sum(r["metrics"]["wall_time_s"] for r in results) / n,
         "mean_llm_calls": sum(r["metrics"]["n_llm_calls"] for r in results) / n,

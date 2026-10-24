@@ -46,6 +46,7 @@ from .multi_common import (
     ORCHESTRATOR_WRITES,
     STRICT,
     TRANSACTION_READS,
+    TRANSACTION_VERIFY,
     WorkerMemory,
     SUPERVISOR,
     WORKER_FOR_DELEGATION_TOOL,
@@ -217,6 +218,14 @@ def solve_transaction_reads(session: TauSession, cfg: RunConfig,
     """Arm D: as strict, but the transaction worker also holds the read tools,
     so it can satisfy the policy's read-before-write requirement itself."""
     _solve(session, cfg, meters, TRANSACTION_READS)
+
+
+@register("langgraph", "multi_transaction_verify")
+def solve_transaction_verify(session: TauSession, cfg: RunConfig,
+                             meters: dict[str, ServingMeter]) -> None:
+    """Arm: transaction worker holds only the reads that verify its own
+    preconditions -- get_* on the entities it mutates, plus calculate."""
+    _solve(session, cfg, meters, TRANSACTION_VERIFY)
 
 
 def _solve(session: TauSession, cfg: RunConfig,

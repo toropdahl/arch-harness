@@ -48,6 +48,7 @@ from .multi_common import (
     ORCHESTRATOR_WRITES,
     STRICT,
     TRANSACTION_READS,
+    TRANSACTION_VERIFY,
     WorkerMemory,
     SUPERVISOR,
     WORKER_FOR_DELEGATION_TOOL,
@@ -239,6 +240,13 @@ def solve_transaction_reads(session: TauSession, cfg: RunConfig,
                             meters: dict[str, ServingMeter]) -> None:
     """Arm D: transaction worker holds read tools as well as write tools."""
     asyncio.run(_solve_async(session, cfg, meters, TRANSACTION_READS))
+
+
+@register("openai_sdk", "multi_transaction_verify")
+def solve_transaction_verify(session: TauSession, cfg: RunConfig,
+                             meters: dict[str, ServingMeter]) -> None:
+    """Arm: transaction worker holds only precondition-verifying reads."""
+    asyncio.run(_solve_async(session, cfg, meters, TRANSACTION_VERIFY))
 
 
 async def _solve_async(session: TauSession, cfg: RunConfig,

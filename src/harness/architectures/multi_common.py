@@ -16,8 +16,9 @@ Budgets and caps are in limits.py, re-exported through this module's package.
 
 The experiment axes, each a single switch:
 
-    layout   STRICT / ORCHESTRATOR_WRITES / TRANSACTION_READS
-             -- does the write-capable agent have read access?
+    layout   STRICT / ORCHESTRATOR_WRITES / TRANSACTION_READS /
+             TRANSACTION_VERIFY
+             -- what read access does the write-capable agent have?
     memory   MEMORY_NONE / MEMORY_DIGEST / MEMORY_FULL
              -- what does a worker remember between delegations?
 
@@ -61,6 +62,8 @@ from .roles import (
     SUPERVISOR,
     TRANSACTION,
     TRANSACTION_READS,
+    TRANSACTION_VERIFY,
+    VERIFY_TOOLS,
     WORKER_FOR_DELEGATION_TOOL,
     WORKERS_FOR_LAYOUT,
     WRITE_PREFIXES,
@@ -74,6 +77,7 @@ __all__ = [
     "READ_PREFIXES", "WRITE_PREFIXES", "SHARED_TOOLS", "ORCHESTRATOR_TOOLS",
     "SUPERVISOR", "LOOKUP", "TRANSACTION", "SHARED", "ORCHESTRATOR",
     "STRICT", "ORCHESTRATOR_WRITES", "TRANSACTION_READS",
+    "TRANSACTION_VERIFY", "VERIFY_TOOLS",
     "WORKERS_FOR_LAYOUT", "DELEGATION_TOOLS", "WORKER_FOR_DELEGATION_TOOL",
     "partition_tools", "tools_for_role", "delegation_tools_for_layout",
     # policy
