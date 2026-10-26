@@ -1,0 +1,73 @@
+# CONTEXT-LOAD EXPERIMENT, GPU. notes/2026-10-25-context-load-plan.md.
+#
+# Identical to vllm_test.yaml except for context_load, so the post-fix Oct 25
+# runs (single 0.687, multi_homogeneous 0.635) serve as the L0 cells -- valid
+# because pad_tokens=0 is a byte-for-byte no-op (tests/test_load.py).
+#
+# Levels are given on the command line and appended to run_name
+# (test_langgraph_single_pad8000, ...). Run L2 FIRST: it decides H1 and H2, and
+# if the supervisor's peak context grows like the single agent's (H2 fails),
+# stop and fix the manipulation before spending time on L1.
+#
+#   # L2 (decisive)
+#   python scripts/sweep.py configs/vllm_load.yaml \
+#       --arms single multi_homogeneous single_compact --pad-tokens 8000
+#   # L0 for the new arm only (single/multi L0 already exist)
+#   python scripts/sweep.py configs/vllm_load.yaml --arms single_compact
+#   # L1
+#   python scripts/sweep.py configs/vllm_load.yaml \
+#       --arms single multi_homogeneous single_compact --pad-tokens 2000
+#
+# BEFORE RUNNING:
+#   - levels: 2000/8000 from the gpt-4o-mini pilot (notes/2026-10-25-context-load-results.md)
+#   - check the vLLM startup line "GPU KV cache size: N tokens". At a ~60k
+#     single-agent peak, concurrency 8 needs ~0.5M tokens of KV. If it does
+#     not fit, lower concurrency for EVERY arm at that level and say so.
+#   - at pad 8000, 3/115 gpt-4o-mini single episodes exceeded 120k tokens; with
+#     --max-model-len 131072 a few qwen episodes may overflow (agent_error).
+#     Raise max-model-len or report those episodes separately.
+#   - copy results/<run>/episodes.jsonl back, not just the log. Without
+#     trajectories H2 and the communication metrics cannot be computed.
+run_name: vllm_load
+framework: langgraph
+architecture: single
+env: retail
+task_split: test
+num_trials: 1
+seed: 42
+max_turns: 30
+max_delegations: 20
+max_episode_seconds: 3600
+concurrency: 8
+
+task_indices: [
+  0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
+  20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37,
+  38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55,
+  56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73,
+  74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91,
+  92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107,
+  108, 109, 110, 111, 112, 113, 114
+]
+
+context_load:
+  pad_tokens: 0          # set per run with --pad-tokens
+
+models:
+  agent:
+    name: qwen3.5-397b
+    base_url: http://localhost:8000/v1
+    api_key_env: VLLM_API_KEY      # unset is fine; falls back to "EMPTY"
+    temperature: 0.0
+    max_retries: 8
+    # generous: a ~120k-token prefill on the 397B model can take minutes. It
+    # only has to beat a silent connection (default would be 600s x 9 tries).
+    request_timeout: 900
+
+user_model: gpt-4o
+user_provider: openai
+user_strategy: llm
+user_request_timeout: 120     # litellm default is 6000s
+
+pricing:
+  qwen3.5-397b: {input: 0.15, output: 0.60}

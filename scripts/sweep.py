@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from harness.config import load_config
 
 RUN = Path(__file__).resolve().parent / "run.py"
-ARMS = ("single", "multi_homogeneous", "multi_orchestrator_writes",
+ARMS = ("single", "single_compact", "multi_homogeneous", "multi_orchestrator_writes",
         "multi_transaction_reads",
     "multi_transaction_verify", "multi_stateful_digest",
         "multi_stateful_full", "multi_stateful_ledger")
@@ -39,27 +39,38 @@ def main() -> None:
                     help="run every arm at once; each writes its own results "
                          "dir. Combines with --concurrency: total in-flight "
                          "episodes is arms x concurrency.")
+    ap.add_argument("--pad-tokens", type=int, nargs="+",
+                    help="context-load levels to sweep (one run per level per "
+                         "arm); omit to use the config's context_load")
+    ap.add_argument("--name-prefix", default="",
+                    help="passed to run.py: prefix for every run_name")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
 
     cfg = load_config(args.config)
     n_tasks = args.tasks or len(cfg.task_indices)
-    jobs = [(fw, arm) for fw in args.frameworks for arm in args.arms]
+    levels = args.pad_tokens or [None]
+    jobs = [(fw, arm, lvl) for lvl in levels
+            for fw in args.frameworks for arm in args.arms]
     episodes = len(jobs) * n_tasks * args.trials
     inflight = len(jobs) * (args.concurrency or 1) if args.parallel \
         else (args.concurrency or 1)
     print(f"{len(jobs)} arms x {n_tasks} tasks x {args.trials} trials "
           f"= {episodes} episodes  ({inflight} in flight at once)")
-    for fw, arm in jobs:
-        print(f"    {fw}/{arm}")
+    for fw, arm, lvl in jobs:
+        print(f"    {fw}/{arm}" + (f"  pad_tokens={lvl}" if lvl is not None else ""))
     if args.dry_run:
         return
 
     cmds = []
-    for fw, arm in jobs:
+    for fw, arm, lvl in jobs:
         cmd = [sys.executable, str(RUN), str(args.config),
                "--framework", fw, "--architecture", arm,
                "--trials", str(args.trials)]
+        if lvl is not None:
+            cmd += ["--pad-tokens", str(lvl)]
+        if args.name_prefix:
+            cmd += ["--name-prefix", args.name_prefix]
         if args.tasks:
             cmd += ["--tasks", str(args.tasks)]
         if args.concurrency:
@@ -69,18 +80,21 @@ def main() -> None:
     logs = Path("logs"); logs.mkdir(exist_ok=True)
     if args.parallel:
         procs = []
-        for (fw, arm), cmd in zip(jobs, cmds):
-            f = (logs / f"{cfg.task_split}_{fw}_{arm}.log").open("w")
-            procs.append((f"{fw}/{arm}", subprocess.Popen(cmd, stdout=f, stderr=f)))
+        for (fw, arm, lvl), cmd in zip(jobs, cmds):
+            tag = "" if lvl is None else f"_pad{lvl}"
+            f = (logs / f"{cfg.task_split}_{fw}_{arm}{tag}.log").open("w")
+            procs.append((f"{fw}/{arm}{tag}",
+                          subprocess.Popen(cmd, stdout=f, stderr=f)))
         print(f"\nlaunched {len(procs)} arms; logs in {logs}/")
         failed = [n for n, p in procs if p.wait() != 0]
         print("failed arms:", failed or "none")
         sys.exit(1 if failed else 0)
 
-    for (fw, arm), cmd in zip(jobs, cmds):
-        print(f"\n=== {fw}/{arm}")
+    for (fw, arm, lvl), cmd in zip(jobs, cmds):
+        tag = "" if lvl is None else f" pad_tokens={lvl}"
+        print(f"\n=== {fw}/{arm}{tag}")
         if subprocess.run(cmd).returncode != 0:
-            sys.exit(f"arm {fw}/{arm} failed")
+            sys.exit(f"arm {fw}/{arm}{tag} failed")
 
 
 if __name__ == "__main__":

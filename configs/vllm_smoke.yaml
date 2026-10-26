@@ -7,17 +7,14 @@
 # PREREQUISITE -- vLLM must be started with tool calling enabled, or every
 # agent emits plain text, never calls a tool, and every episode scores 0:
 #
-#   vllm serve <model-path> \
-#       --served-model-name qwen3.5-397b \
-#       --port 8000 \
-#       --enable-auto-tool-choice \
-#       --tool-call-parser hermes \
-#       --max-model-len 32768
+# The exact flags used for every GPU arm are recorded in
+# shell_scripts/serve_vllm.sh -- use that, not a reconstruction. The parser is
+# model-family specific (qwen3_coder for this model); the wrong one makes the
+# agent emit prose instead of tool calls and every episode scores 0.
 #
 # `name` below must equal the id the server reports at /v1/models; vLLM returns
 # an instant 404 on a mismatch. scripts/run.py preflights this and tells you
-# what the endpoint actually serves. The tool-call parser is model-family
-# specific -- check the vLLM docs for the Qwen3.5 family.
+# what the endpoint actually serves.
 run_name: vllm_smoke
 framework: langgraph
 architecture: single
