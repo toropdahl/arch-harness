@@ -48,9 +48,10 @@ def build_script():
     return script, opening
 
 
-def run_framework(framework: str) -> dict:
+def run_framework(framework: str, context_load=None,
+                  architecture: str = "single") -> dict:
     from harness.architectures import get_solver
-    from harness.config import ModelSpec, RunConfig
+    from harness.config import ContextLoad, ModelSpec, RunConfig
     from harness.runner import _run_episode
 
     script, opening = build_script()
@@ -62,7 +63,7 @@ def run_framework(framework: str) -> dict:
         cfg = RunConfig(
             run_name=f"e2e_mock_{framework}",
             framework=framework,
-            architecture="single",
+            architecture=architecture,
             env="retail",
             task_indices=[TASK_INDEX],
             max_turns=10,
@@ -72,8 +73,9 @@ def run_framework(framework: str) -> dict:
                 api_key_env="MOCK_KEY",
             )},
             pricing={AGENT_MODEL: {"input": 1.0, "output": 2.0}},
+            context_load=context_load or ContextLoad(),
         )
-        solver = get_solver(framework, "single")
+        solver = get_solver(framework, architecture)
         record = _run_episode(cfg, solver, TASK_INDEX, trial=0)
     finally:
         server.stop()

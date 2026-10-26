@@ -9,6 +9,8 @@ chosen on the command line, so one config covers every arm. run_name defaults
 to <task_split>_<framework>_<architecture> unless given.
 """
 import argparse
+import dataclasses
+import json
 import sys
 from pathlib import Path
 
@@ -20,6 +22,7 @@ from harness.runner import run
 
 ARCHITECTURES = (
     "single",
+    "single_compact",
     "multi_homogeneous",
     "multi_orchestrator_writes",
     "multi_transaction_reads",
@@ -40,6 +43,17 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--tasks", type=int,
                     help="use only the first N task indices (quick checks)")
     ap.add_argument("--run-name", help="override results/<run_name>/")
+    ap.add_argument("--name-prefix", default="",
+                    help="prepended to the default run_name, so a pilot never "
+                         "appends into an existing results dir")
+    ap.add_argument("--resume", action="store_true",
+                    help="run only tasks with no episode yet in "
+                         "results/<run_name>/episodes.jsonl (1-trial runs). The "
+                         "resumed episodes get a new run_id; analyze_load.py "
+                         "merges them, keeping the latest episode per task")
+    ap.add_argument("--pad-tokens", type=int,
+                    help="override context_load.pad_tokens (context-load "
+                         "experiment); the level is appended to run_name")
     ap.add_argument("--concurrency", type=int,
                     help="episodes to run at once (default 1). Episodes are "
                          "independent; latency is not comparable across "
@@ -94,8 +108,27 @@ def apply_overrides(cfg, args):
         cfg.task_indices = cfg.task_indices[:args.tasks]
     if args.concurrency is not None:
         cfg.concurrency = args.concurrency
+    if args.pad_tokens is not None:
+        cfg.context_load = dataclasses.replace(cfg.context_load,
+                                               pad_tokens=args.pad_tokens)
+    # a load level must never share a results dir with another level: the
+    # episodes.jsonl is append-only and analysis groups by directory
+    level = (f"_pad{cfg.context_load.pad_tokens}"
+             if cfg.context_load.enabled else "")
     cfg.run_name = (args.run_name or
-                    f"{cfg.task_split}_{cfg.framework}_{cfg.architecture}")
+                    f"{args.name_prefix}{cfg.task_split}_{cfg.framework}_"
+                    f"{cfg.architecture}{level}")
+    if args.resume:
+        if cfg.num_trials != 1:
+            sys.exit("--resume supports 1-trial runs only")
+        ep_path = Path(cfg.results_dir) / cfg.run_name / "episodes.jsonl"
+        done = ({json.loads(l)["task_index"] for l in ep_path.read_text().splitlines()
+                 if l.strip()} if ep_path.is_file() else set())
+        cfg.task_indices = [t for t in cfg.task_indices if t not in done]
+        print(f"[{cfg.run_name}] resume: {len(done)} done, "
+              f"{len(cfg.task_indices)} to run")
+        if not cfg.task_indices:
+            sys.exit(0)
     # fail before spending anything if a model has no price
     unpriced = [s.name for s in cfg.models.values() if s.name not in cfg.pricing]
     if unpriced:

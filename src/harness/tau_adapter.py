@@ -26,7 +26,8 @@ from typing import Any
 from tau_bench.envs import get_env
 from tau_bench.types import Action, RESPOND_ACTION_NAME
 
-from .config import RunConfig
+from .config import ContextLoad, RunConfig
+from .load import catalog_records, pad_observation
 
 
 @dataclass
@@ -47,9 +48,11 @@ class EpisodeResult:
 class TauSession:
     def __init__(self, env, task_index: int, max_turns: int,
                  max_delegations: int = 20,
-                 max_episode_seconds: float = 420.0):
+                 max_episode_seconds: float = 420.0,
+                 context_load: ContextLoad | None = None):
         self.env = env
         self.task_index = task_index
+        self.context_load = context_load or ContextLoad()
         self.max_turns = max_turns
         self.max_delegations = max_delegations
         self.max_episode_seconds = max_episode_seconds
@@ -68,6 +71,10 @@ class TauSession:
         reset = env.reset(task_index=task_index)
         self.initial_observation: str = reset.observation
         self.trajectory.append({"role": "user", "content": reset.observation})
+        # snapshot of the catalog padding is drawn from, taken from the freshly
+        # reset database so it is identical for every arm and every trial
+        self._catalog = (catalog_records(env.data)
+                         if self.context_load.enabled else [])
 
     @classmethod
     def start(cls, cfg: RunConfig, task_index: int) -> "TauSession":
@@ -80,7 +87,7 @@ class TauSession:
             task_index=task_index,
         )
         return cls(env, task_index, cfg.max_turns, cfg.max_delegations,
-                   cfg.max_episode_seconds)
+                   cfg.max_episode_seconds, cfg.context_load)
 
     # -- the only two ways an agent may act ---------------------------------
 
@@ -117,10 +124,16 @@ class TauSession:
                     f"{n} times and it has failed every time. It will not "
                     f"succeed. Stop calling it. Report STATUS: BLOCKED and "
                     f"name in MISSING what you need in order to proceed.]")
-        self.trajectory.append(
-            {"role": "tool", "name": name, "kwargs": kwargs,
-             "observation": observation}
-        )
+        # context-load experiment: pad what the AGENT sees, after env.step has
+        # already run -- the database, and so the reward, never see it
+        observation, pad = pad_observation(observation, name, kwargs,
+                                           self.task_index, self.context_load,
+                                           self._catalog)
+        entry = {"role": "tool", "name": name, "kwargs": kwargs,
+                 "observation": observation}
+        if pad is not None:
+            entry.update(pad)
+        self.trajectory.append(entry)
         if resp.done:
             # tau-bench treats some tools (transfer_to_human_agents) as
             # terminal: env.step scores the episode right there and the episode

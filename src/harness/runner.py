@@ -53,6 +53,12 @@ def run(cfg: RunConfig) -> Path:
         print(f"[{cfg.run_name}] user simulator -> {cfg.user_base_url} "
               f"({cfg.user_model})")
 
+    if cfg.user_request_timeout is not None:
+        # litellm reads this module attribute for calls that pass no timeout;
+        # tau-bench's user simulator passes none
+        import litellm
+        litellm.request_timeout = cfg.user_request_timeout
+
     solver = get_solver(cfg.framework, cfg.architecture)
     episodes_path = out / "episodes.jsonl"
 
@@ -114,6 +120,13 @@ def run(cfg: RunConfig) -> Path:
         print(f"!!  Truncated episodes are usually the long ones, so neither "
               f"number is trustworthy. Raise max_episode_seconds "
               f"(currently {cfg.max_episode_seconds}s) and re-run.\n")
+    lp = summary.get("leader_peak_prompt_tokens")
+    if lp:
+        # the manipulation check, surfaced at the end of every run so a load
+        # that did not take is visible immediately, not at analysis time
+        print(f"[{cfg.run_name}] leader peak prompt tokens: median "
+              f"{lp['median']}, p90 {lp['p90']}, max {lp['max']} "
+              f"(pad_tokens={cfg.context_load.pad_tokens})")
     (out / "summary.json").write_text(json.dumps(summary, indent=2))
     # keep a history: summary.json is overwritten by the next execution
     with (out / "summaries.jsonl").open("a") as f:
@@ -303,4 +316,43 @@ def _summarize(results: list[dict]) -> dict:
             k: sum(1 for r in results if r["terminated_by"] == k)
             for k in {r["terminated_by"] for r in results}
         },
+        **_context_stats(results),
     }
+
+
+LEADER_ROLES = ("agent", "supervisor")   # whoever talks to the customer
+
+
+def _context_stats(results: list[dict]) -> dict:
+    """How full each agent's context got -- the manipulation check of the
+    context-load experiment. The hypothesis is about the LEADER (the single
+    agent, or the multi supervisor): its peak prompt per episode is the number
+    that must differ between arms under load, or nothing can be concluded.
+
+    Workers are summarised by their largest call in the episode: a stateless
+    worker's context resets every delegation, so that is the fullest single
+    delegation any worker had.
+    """
+    def dist(vals: list[int]) -> dict | None:
+        if not vals:
+            return None
+        s = sorted(vals)
+        return {"mean": round(statistics.fmean(s)), "median": s[len(s) // 2],
+                "p90": s[min(len(s) - 1, int(0.9 * len(s)))], "max": s[-1]}
+
+    leader_peak, worker_peak, pad_chars = [], [], []
+    for r in results:
+        calls = r.get("calls") or []
+        lead = [c["prompt_tokens"] for c in calls if c.get("role") in LEADER_ROLES]
+        work = [c["prompt_tokens"] for c in calls
+                if c.get("role") not in LEADER_ROLES]
+        if lead:
+            leader_peak.append(max(lead))
+        if work:
+            worker_peak.append(max(work))
+        pad_chars.append(sum(e.get("pad_chars", 0)
+                             for e in r.get("trajectory") or []))
+    return {"leader_peak_prompt_tokens": dist(leader_peak),
+            "worker_peak_prompt_tokens": dist(worker_peak),
+            "mean_pad_chars_per_episode": round(statistics.fmean(pad_chars))
+            if pad_chars else 0}

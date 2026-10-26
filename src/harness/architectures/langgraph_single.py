@@ -48,6 +48,8 @@ def make_metered_llm(spec, meter: ServingMeter) -> ChatOpenAI:
         kwargs["temperature"] = spec.temperature
     if spec.max_tokens is not None:
         kwargs["max_tokens"] = spec.max_tokens
+    if spec.request_timeout is not None:
+        kwargs["timeout"] = spec.request_timeout
     return ChatOpenAI(**kwargs)
 
 
@@ -89,11 +91,50 @@ def final_text(messages: list) -> str:
 @register("langgraph", "single")
 def solve(session: TauSession, cfg: RunConfig,
           meters: dict[str, ServingMeter]) -> None:
+    _solve(session, cfg, meters)
+
+
+# single_compact: the attribution control of the context-load experiment
+# (notes/2026-10-25-context-load-plan.md, H3). If multi-agent beats single
+# under load because the supervisor's context stays small, a single agent that
+# keeps its OWN context small should recover the same benefit -- in which case
+# the benefit is context management, not multiple agents.
+#
+# Mechanism: LangChain's ClearToolUsesEdit replaces the content of older tool
+# results with a placeholder once the prompt passes COMPACT_TRIGGER_TOKENS,
+# keeping the COMPACT_KEEP most recent intact. It edits the request sent to
+# the model, costs no extra LLM call, and the agent may simply re-call a tool
+# whose output was cleared.
+#
+# The trigger sits above the largest leader context ever observed at L0
+# (10.4k tokens, gpt-4o-mini single; 8.6k qwen supervisor), so at L0 this arm
+# is behaviourally identical to `single` and only engages under load. Set by
+# rule from the L0 distribution, not tuned on success.
+COMPACT_TRIGGER_TOKENS = 12_000
+COMPACT_KEEP = 3
+
+
+@register("langgraph", "single_compact")
+def solve_compact(session: TauSession, cfg: RunConfig,
+                  meters: dict[str, ServingMeter]) -> None:
+    from langchain.agents.middleware import (ClearToolUsesEdit,
+                                             ContextEditingMiddleware)
+    _solve(session, cfg, meters, middleware=[ContextEditingMiddleware(
+        edits=[ClearToolUsesEdit(trigger=COMPACT_TRIGGER_TOKENS,
+                                 keep=COMPACT_KEEP,
+                                 placeholder="[tool output cleared to save "
+                                             "context -- call the tool again "
+                                             "if you need it]")])])
+
+
+def _solve(session: TauSession, cfg: RunConfig,
+           meters: dict[str, ServingMeter], middleware=()) -> None:
     llm = make_metered_llm(cfg.models["agent"], meters["agent"])
     agent = create_agent(
         model=llm,
         tools=_make_tools(session),
         system_prompt=SYSTEM_PROMPT.format(wiki=session.wiki),
+        middleware=list(middleware),
     )
 
     messages: list = [HumanMessage(content=session.initial_observation)]

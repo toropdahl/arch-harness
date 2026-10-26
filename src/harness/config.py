@@ -31,12 +31,53 @@ class ModelSpec:
     # make more calls hit the limit more often. That makes a rate limit a
     # confound correlated with the variable under test, not just noise.
     max_retries: int = 8
-
+    # Seconds before one request is abandoned and retried. None keeps the
+    # client default -- 600s read timeout in the openai SDK, which with
+    # max_retries=8 lets one stalled connection hold an episode for 90 min.
+    # Observed: a gpt-4o-mini run hung 30+ min with 3 episodes blocked on
+    # silent connections. Must exceed the slowest legitimate call: OpenAI
+    # calls take seconds, but a 60k-token prefill on the local 397B model can
+    # take minutes, so set it per endpoint.
+    request_timeout: float | None = None
 
 
     @property
     def api_key(self) -> str:
         return os.environ.get(self.api_key_env, "EMPTY")  # vLLM accepts any key
+
+
+@dataclass
+class ContextLoad:
+    """Extra, task-irrelevant content added to what agents see from tools.
+
+    The manipulation of the context-load experiment
+    (notes/2026-10-25-context-load-plan.md). Applied in TauSession.call_tool to
+    the observation string AFTER env.step, so the tau-bench database and its
+    reward are untouched by construction. pad_tokens=0 is a byte-for-byte
+    no-op, which is what lets runs made before this existed serve as level L0.
+    """
+
+    pad_tokens: int = 0            # target extra tokens per padded observation
+    # "catalog": full product records from the retail catalog, under a
+    # related_products key. Realistic, but carries real-looking ids, so part
+    # of the load is interference rather than pure length.
+    pad_source: str = "catalog"
+    # read tools that return a JSON object; find_user_id_* returns a bare id,
+    # write tools are left alone so the write path is never touched
+    pad_tools: tuple[str, ...] = ("get_user_details", "get_order_details",
+                                  "get_product_details", "list_all_product_types")
+
+    def __post_init__(self) -> None:
+        self.pad_tools = tuple(self.pad_tools)   # YAML gives a list
+        if self.pad_tokens < 0:
+            raise ValueError("context_load.pad_tokens must be >= 0")
+        if self.pad_source != "catalog":
+            raise ValueError(f"unknown context_load.pad_source: "
+                             f"{self.pad_source!r} (only 'catalog' exists)")
+
+    @property
+    def enabled(self) -> bool:
+        return self.pad_tokens > 0
 
 
 @dataclass
@@ -94,11 +135,18 @@ class RunConfig:
     # its ModelSpec.
     user_base_url: str | None = None
     user_api_key_env: str = "OPENAI_API_KEY"
+    # Same as ModelSpec.request_timeout, for the user simulator (litellm,
+    # whose default is far longer than the openai SDK's). None = default.
+    user_request_timeout: float | None = None
 
     # model name -> {"input": USD per 1M tokens, "output": USD per 1M tokens}
     # Cost is computed in analysis from logged token counts, so the price
     # assumption can be swept without re-running experiments.
     pricing: dict[str, dict[str, float]] = field(default_factory=dict)
+
+    # context-load experiment; the default is off. Put the level in run_name
+    # (e.g. test_single_L2) so results from different levels never share a dir.
+    context_load: ContextLoad = field(default_factory=ContextLoad)
 
     results_dir: str = "results"
 
@@ -108,7 +156,8 @@ def load_config(path: str | Path) -> RunConfig:
     models = {
         role: ModelSpec(**spec) for role, spec in (raw.pop("models", {}) or {}).items()
     }
-    cfg = RunConfig(**raw, models=models)
+    load = ContextLoad(**(raw.pop("context_load", None) or {}))
+    cfg = RunConfig(**raw, models=models, context_load=load)
     if "agent" not in cfg.models:
         raise ValueError("config must define models.agent")
     if cfg.framework not in ("langgraph", "openai_sdk"):
