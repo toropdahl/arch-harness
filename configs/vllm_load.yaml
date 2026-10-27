@@ -1,33 +1,33 @@
-# CONTEXT-LOAD EXPERIMENT, GPU. notes/2026-10-25-context-load-plan.md.
+# CONTEXT-LOAD EXPERIMENT, GPU. notes/2026-10-25-context-load-plan.md;
+# first results on gpt-4o-mini: notes/2026-10-25-context-load-results.md.
 #
-# Identical to vllm_test.yaml except for context_load, so the post-fix Oct 25
-# runs (single 0.687, multi_homogeneous 0.635) serve as the L0 cells -- valid
-# because pad_tokens=0 is a byte-for-byte no-op (tests/test_load.py).
+# Identical to vllm_test.yaml except for context_load and the timeouts below
+# (neither changes agent behaviour), so the post-fix Oct 25 runs (single 0.687,
+# multi_homogeneous 0.635) can serve as the L0 cells -- pad_tokens=0 is a
+# byte-for-byte no-op (tests/test_load.py). analyze_load.py reads only the
+# latest execution in those dirs, so the older pre-fix runs that share them
+# are ignored.
 #
-# Levels are given on the command line and appended to run_name
-# (test_langgraph_single_pad8000, ...). Run L2 FIRST: it decides H1 and H2, and
-# if the supervisor's peak context grows like the single agent's (H2 fails),
-# stop and fix the manipulation before spending time on L1.
+# Run it with the launcher, which sets unbuffered logs, checks vLLM, and puts
+# every run under a load_ prefix so nothing appends to an existing results dir:
 #
-#   # L2 (decisive)
-#   python scripts/sweep.py configs/vllm_load.yaml \
-#       --arms single multi_homogeneous single_compact --pad-tokens 8000
-#   # L0 for the new arm only (single/multi L0 already exist)
-#   python scripts/sweep.py configs/vllm_load.yaml --arms single_compact
-#   # L1
-#   python scripts/sweep.py configs/vllm_load.yaml \
-#       --arms single multi_homogeneous single_compact --pad-tokens 2000
+#   bash shell_scripts/run_load_gpu.sh l2     # decisive: 3 arms @ 8000  (~11h)
+#   bash shell_scripts/run_load_gpu.sh l0     # single_compact @ 0       (~1.5h)
+#   bash shell_scripts/run_load_gpu.sh l1     # 3 arms @ 2000            (~8h)
 #
-# BEFORE RUNNING:
-#   - levels: 2000/8000 from the gpt-4o-mini pilot (notes/2026-10-25-context-load-results.md)
-#   - check the vLLM startup line "GPU KV cache size: N tokens". At a ~60k
-#     single-agent peak, concurrency 8 needs ~0.5M tokens of KV. If it does
-#     not fit, lower concurrency for EVERY arm at that level and say so.
-#   - at pad 8000, 3/115 gpt-4o-mini single episodes exceeded 120k tokens; with
-#     --max-model-len 131072 a few qwen episodes may overflow (agent_error).
-#     Raise max-model-len or report those episodes separately.
-#   - copy results/<run>/episodes.jsonl back, not just the log. Without
-#     trajectories H2 and the communication metrics cannot be computed.
+# Run L2 FIRST. If the supervisor's leader-peak line looks like the single
+# agent's (H2 fails), stop and look before spending time on L1.
+#
+# Known limits:
+#   - at pad 8000, 3/115 gpt-4o-mini single episodes exceeded 120k tokens. With
+#     --max-model-len 131072 a few qwen single episodes may overflow; they are
+#     labelled terminated_by=context_overflow and bracketed like truncation
+#     (reported, not silently scored 0). Raising max-model-len avoids it if
+#     the KV cache allows.
+#   - KV cache: at a ~50k median single-agent peak, concurrency 8 needs a few
+#     hundred thousand tokens of KV; vLLM preempts if it does not fit (slower,
+#     not wrong). If you lower concurrency, do it for EVERY arm at that level.
+#   - copy results/load_*/ back (episodes.jsonl!), not just the logs.
 run_name: vllm_load
 framework: langgraph
 architecture: single
@@ -37,7 +37,9 @@ num_trials: 1
 seed: 42
 max_turns: 30
 max_delegations: 20
-max_episode_seconds: 3600
+# backstop only (runner warns above 5% truncated). Doubled from vllm_test:
+# loaded single-agent calls prefill up to ~120k tokens at ~9 tok/s decode.
+max_episode_seconds: 7200
 concurrency: 8
 
 task_indices: [
@@ -60,9 +62,11 @@ models:
     api_key_env: VLLM_API_KEY      # unset is fine; falls back to "EMPTY"
     temperature: 0.0
     max_retries: 8
-    # generous: a ~120k-token prefill on the 397B model can take minutes. It
-    # only has to beat a silent connection (default would be 600s x 9 tries).
-    request_timeout: 900
+    # Only has to beat a silent connection (default: 600s x 9 tries). Must
+    # exceed the slowest legitimate call: at L0 the slowest qwen call took 206s
+    # (decode ~9 tok/s per request at concurrency 8), and a 50-120k-token
+    # prompt is slower still. A timed-out call is retried, so err long.
+    request_timeout: 1800
 
 user_model: gpt-4o
 user_provider: openai

@@ -227,6 +227,45 @@ def test_catalog_needs_products():
     raise AssertionError("airline-style data should be rejected")
 
 
+# 7 -------------------------------------------------------------------------
+
+def test_context_overflow_is_labelled():
+    """A prompt that outgrows the serving window must not be scored as a
+    plain agent_error: under load it is the manipulation meeting a serving
+    limit, and the runner brackets it like truncation."""
+    vllm = ("openai.BadRequestError: Error code: 400 - {'error': {'message': "
+            "\"This model's maximum context length is 131072 tokens. However, "
+            "you requested 140213 tokens\"}}")
+    openai_ = "Error code: 400 - {'error': {'code': 'context_length_exceeded'}}"
+    for msg, want in ((vllm, "context_overflow"), (openai_, "context_overflow"),
+                      ("Error code: 429 - rate limit reached", "rate_limited"),
+                      ("KeyError: 'foo'", "agent_error")):
+        s = make_session(0, None)
+        assert s.finish(error=msg).terminated_by == want, msg[:40]
+
+
+def test_select_execution_never_blends_old_runs():
+    """analyze_load reads one logical run per dir: a resumed run is merged,
+    an older full run sharing the dir (e.g. the pre-fix 3-trial run) is not."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts" / "tools"))
+    from analyze_load import select_execution
+
+    def ep(task, trial, rid):
+        return {"task_index": task, "trial": trial, "run_id": rid}
+
+    old_full = [ep(t, tr, "20261019T000000Z") for t in range(5) for tr in range(3)]
+    first = [ep(t, 0, "20261025T100000Z") for t in range(3)]
+    resumed = [ep(t, 0, "20261025T120000Z") for t in (3, 4)]
+    got = select_execution(old_full + first + resumed)
+    assert sorted((e["task_index"], e["trial"]) for e in got) == [(t, 0) for t in range(5)]
+    assert {e["run_id"] for e in got} == {"20261025T100000Z", "20261025T120000Z"}
+
+    # a complete newer run replaces an older complete run outright
+    rerun = [ep(t, 0, "20261026T000000Z") for t in range(5)]
+    got = select_execution(first + resumed + rerun)
+    assert {e["run_id"] for e in got} == {"20261026T000000Z"}
+
+
 # 6 -------------------------------------------------------------------------
 
 def test_yaml_parsing():

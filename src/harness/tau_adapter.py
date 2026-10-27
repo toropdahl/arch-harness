@@ -38,6 +38,7 @@ class EpisodeResult:
     n_tool_calls: int
     terminated_by: str        # "user_stop" | "turn_limit" | "terminal_tool"
                               # | "time_limit" | "rate_limited" | "agent_error"
+                              # | "context_overflow"
     n_delegations: int = 0    # supervisor -> worker hand-offs (multi-agent only)
     n_delegations_refused: int = 0   # blocked by the per-episode cap
     reward_info: dict | None = None   # tau-bench's own breakdown of WHY reward
@@ -280,6 +281,14 @@ class TauSession:
 
     RATE_LIMIT_MARKERS = ("ratelimit", "rate limit", "rate_limit",
                           "error code: 429", "429 -")
+    # The prompt outgrew the serving context window (vLLM --max-model-len,
+    # OpenAI context_length_exceeded). Expected only under the context-load
+    # experiment, where it is a consequence of the manipulation interacting
+    # with a serving limit -- not an architecture failure and not a normal
+    # agent bug -- so it is labelled and reported separately.
+    CONTEXT_OVERFLOW_MARKERS = ("maximum context length", "context_length_exceeded",
+                                "maximum model length", "max_model_len",
+                                "context window")
 
     def finish(self, error: str | None = None) -> EpisodeResult:
         if error is not None:
@@ -287,10 +296,12 @@ class TauSession:
             # An episode killed by a provider rate limit says nothing about the
             # architecture. Recording it as agent_error would score it 0 and
             # penalise exactly the arms that make the most calls.
-            self.terminated_by = (
-                "rate_limited"
-                if any(m in low for m in self.RATE_LIMIT_MARKERS)
-                else "agent_error")
+            if any(m in low for m in self.RATE_LIMIT_MARKERS):
+                self.terminated_by = "rate_limited"
+            elif any(m in low for m in self.CONTEXT_OVERFLOW_MARKERS):
+                self.terminated_by = "context_overflow"
+            else:
+                self.terminated_by = "agent_error"
             self.trajectory.append({"role": "system", "error": error})
         return EpisodeResult(
             task_index=self.task_index,

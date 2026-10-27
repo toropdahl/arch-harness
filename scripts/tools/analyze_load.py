@@ -74,21 +74,51 @@ def load_cells(dirs: list[Path]) -> dict[tuple[str, int], list[dict]]:
             continue
         cfg = yaml.safe_load(cfg_p.read_text())
         pad = int(((cfg.get("context_load") or {}).get("pad_tokens")) or 0)
-        eps = [json.loads(l) for l in ep_p.read_text().splitlines() if l.strip()]
-        # a dir may hold several executions (a run resumed with --resume, or a
-        # re-run): keep the latest episode per (task, trial)
-        latest: dict[tuple[int, int], dict] = {}
-        for e in sorted(eps, key=lambda e: e.get("run_id") or ""):
-            latest[(e["task_index"], e.get("trial", 0))] = e
-        run_ids = sorted({e.get("run_id") for e in latest.values()})
-        if len(run_ids) > 1:
-            print(f"note: {d.name} merges {len(run_ids)} executions {run_ids}")
-        eps = list(latest.values())
+        eps = select_execution(
+            [json.loads(l) for l in ep_p.read_text().splitlines() if l.strip()],
+            d.name)
         key = (eps[0]["architecture"], pad)
         if key in cells:
             print(f"!! two dirs for cell {key}; keeping the later one ({d})")
         cells[key] = eps
     return cells
+
+
+def select_execution(eps: list[dict], name: str = "") -> list[dict]:
+    """The episodes of ONE logical run from a dir that may hold several.
+
+    episodes.jsonl is append-only, so a dir can hold unrelated executions of
+    the same run_name -- on the GPU box, test_langgraph_single holds the
+    pre-fix Oct 19 run (3 trials) as well as the Oct 25 post-fix run. Blending
+    them would put pre-fix rewards into the baseline.
+
+    Rule: take the latest execution. An earlier execution is merged in only if
+    it is a --resume partner -- none of its (task, trial) pairs appear in any
+    later execution, and it used the same trials -- so a resumed run is whole
+    but an old full run is never mixed in.
+    """
+    by_run: dict[str, list[dict]] = {}
+    for e in eps:
+        by_run.setdefault(e.get("run_id") or "", []).append(e)
+    order = sorted(by_run, reverse=True)
+    keep = list(by_run[order[0]])
+    trials = {e.get("trial", 0) for e in keep}
+    seen = {(e["task_index"], e.get("trial", 0)) for e in keep}
+    merged, skipped = [order[0]], []
+    for rid in order[1:]:
+        pairs = {(e["task_index"], e.get("trial", 0)) for e in by_run[rid]}
+        same_trials = {t for _, t in pairs} <= trials
+        if same_trials and not (pairs & seen):
+            keep += by_run[rid]
+            seen |= pairs
+            merged.append(rid)
+        else:
+            skipped.append(rid)
+    if len(merged) > 1:
+        print(f"note: {name} merges resumed executions {sorted(merged)}")
+    if skipped:
+        print(f"note: {name} ignores {len(skipped)} older execution(s) {skipped}")
+    return keep
 
 
 # --- per-episode measurements ---------------------------------------------
@@ -160,6 +190,9 @@ def episode_stats(ep: dict) -> dict:
             cur["report"] = len(rep)
             cur["leak"] = bool(set(IDS.findall(rep)) & pad_ids)
             cur["blocked"] = "STATUS: BLOCKED" in rep
+            # a worker whose prompt outgrew the serving window: _run_worker
+            # returns the exception text as the report and the episode goes on
+            cur["overflow"] = "maximum context length" in rep.lower()
             delegations.append(cur)
         elif role == "assistant":
             used_pad |= bool(set(IDS.findall(str(e.get("content")))) & pad_ids)
@@ -193,7 +226,14 @@ def summarise(stats: list[dict]) -> dict:
     out = {
         "n": n, "success": k / n, "ci": [lo, hi],
         "escalations": sum(s["term"] == "terminal_tool" for s in stats),
-        "truncated": sum(s["term"] in ("time_limit", "rate_limited") for s in stats),
+        "truncated": sum(s["term"] in ("time_limit", "rate_limited",
+                                       "context_overflow") for s in stats),
+        "context_overflow": sum(s["term"] == "context_overflow" for s in stats),
+        # success over episodes that ran to completion -- the upper bracket
+        "success_excl_truncated": (lambda ok: sum(s["reward"] for s in ok) / len(ok)
+                                   if ok else None)(
+            [s for s in stats if s["term"] not in ("time_limit", "rate_limited",
+                                                   "context_overflow")]),
         "errors": sum(s["term"] == "agent_error" for s in stats),
         "cost": statistics.fmean(s["cost"] for s in stats),
         "calls": statistics.fmean(s["calls"] for s in stats),
@@ -221,6 +261,7 @@ def summarise(stats: list[dict]) -> dict:
             "blocked_rate": sum(d["blocked"] for d in dels) / len(dels),
             "zero_tool_rate": sum(d["tools"] == 0 for d in dels) / len(dels),
             "ambiguous_tool_calls": sum(s["ambiguous_tool_calls"] for s in stats),
+            "worker_overflow_reports": sum(d.get("overflow", False) for d in dels),
         }
     return out
 
@@ -340,7 +381,10 @@ def main() -> None:
               f"{m['worker_peak_median'] or 0:6} {m['pad_chars_mean']:7.0f} "
               f"{m['cost']:7.4f} {m['calls']:5.1f} {m['interference_eps']:4}")
         if m["truncated"] or m["errors"]:
-            print(f"{'':34} !! {m['truncated']} truncated, {m['errors']} agent_error")
+            print(f"{'':34} !! {m['truncated']} truncated "
+                  f"({m['context_overflow']} context_overflow), "
+                  f"{m['errors']} agent_error; success excluding truncated "
+                  f"{(m['success_excl_truncated'] or 0):.2f}")
 
     comm_cells = {k: m["comm"] for k, m in summ.items() if "comm" in m}
     if comm_cells:

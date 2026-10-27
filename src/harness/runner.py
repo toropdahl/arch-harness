@@ -113,7 +113,8 @@ def run(cfg: RunConfig) -> Path:
         print(f"\n!!  {summary['n_truncated']}/{summary['n_episodes']} episodes "
               f"({100*frac:.0f}%) were cut short by the harness "
               f"({summary['n_time_limited']} time_limit, "
-              f"{summary['n_rate_limited']} rate_limited).")
+              f"{summary['n_rate_limited']} rate_limited, "
+              f"{summary['n_context_overflow']} context_overflow).")
         print(f"!!  success_rate {summary['success_rate']:.3f} excludes them; "
               f"counting them as failures gives "
               f"{summary['success_rate_pessimistic']:.3f}.")
@@ -242,10 +243,16 @@ def _summarize(results: list[dict]) -> dict:
     # every truncation as a failure. The truth lies between them, and when
     # truncation is common they are far apart and neither should be quoted
     # alone.
+    # context_overflow (prompt outgrew the serving window) is bracketed the
+    # same way: under the context-load experiment it is real harm to a loaded
+    # agent but its threshold is a serving setting, so neither reading alone
+    # is right.
     truncated = [r for r in results
-                 if r["terminated_by"] in ("rate_limited", "time_limit")]
+                 if r["terminated_by"] in ("rate_limited", "time_limit",
+                                           "context_overflow")]
     rate_limited = [r for r in results if r["terminated_by"] == "rate_limited"]
     time_limited = [r for r in results if r["terminated_by"] == "time_limit"]
+    overflowed = [r for r in results if r["terminated_by"] == "context_overflow"]
     pessimistic = statistics.fmean(
         statistics.fmean(v) for v in
         _per_task(results, lambda r: r["reward"]).values())
@@ -254,6 +261,7 @@ def _summarize(results: list[dict]) -> dict:
         return {"n_episodes": n, "n_truncated": len(truncated),
                 "n_rate_limited": len(rate_limited),
                 "n_time_limited": len(time_limited),
+                "n_context_overflow": len(overflowed),
                 "error": "every episode was cut short by the harness"}
     results = scored
 
@@ -276,6 +284,7 @@ def _summarize(results: list[dict]) -> dict:
         "truncated_fraction": round(len(truncated) / n, 4),
         "n_rate_limited": len(rate_limited),
         "n_time_limited": len(time_limited),
+        "n_context_overflow": len(overflowed),
         "success_rate_pessimistic": round(pessimistic, 4),
         "n_tasks": len(reward_by_task),
         "n_trials": len(trials),
