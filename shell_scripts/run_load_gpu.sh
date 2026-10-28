@@ -16,6 +16,12 @@
 # --shutdown stops the vLLM container when the script exits -- after the last
 # phase, or earlier if a phase fails or is interrupted -- so the GPUs are not
 # held when nobody is around:  run_load_gpu.sh --shutdown l2 l3
+# --until=HH:MM stops at that clock time (the next one, if it has passed today):
+# the running sweep gets SIGINT, as from Ctrl-C, remaining phases are skipped,
+# and with --shutdown vLLM is then stopped. Episodes in flight are lost and
+# re-run on resume. Splits a long schedule over several nights:
+#   run_load_gpu.sh --shutdown --until=09:50 fanout l3   # night 1
+#   run_load_gpu.sh --shutdown --until=09:50 l3          # night 2 resumes
 #
 # Every phase resumes: tasks already in an arm's episodes.jsonl are skipped, so
 # a stopped run restarts where it was (episodes in flight when it stopped are
@@ -37,17 +43,19 @@ set -euo pipefail
 
 VLLM_CONTAINER="${VLLM_CONTAINER:-vllm}"   # vLLM runs in Docker on vs-c1
 SHUTDOWN=0
+UNTIL=""
 PHASES=()
 for a in "$@"; do
   case "$a" in
     --shutdown) SHUTDOWN=1 ;;
+    --until=*) UNTIL="${a#--until=}" ;;
     *) PHASES+=("$a") ;;
   esac
 done
 cd "$(dirname "$0")/.."
 CONFIG=configs/vllm_load.yaml
 
-usage() { sed -n '2,35p' "$0"; exit 2; }
+usage() { sed -n '2,41p' "$0"; exit 2; }
 [ ${#PHASES[@]} -gt 0 ] || usage
 
 # phase -> ARMS LEVELS EXTRA PREFIX; validated up front so a typo in the last
@@ -72,6 +80,14 @@ phase_spec() {
 for phase in "${PHASES[@]}"; do
   phase_spec "$phase" || { echo "unknown phase: $phase"; usage; }
 done
+
+DEADLINE=""
+if [ -n "$UNTIL" ]; then
+  DEADLINE=$(date -d "$UNTIL" +%s 2>/dev/null) \
+    || { echo "--until: cannot parse '$UNTIL' (want HH:MM; needs GNU date)"; exit 2; }
+  [ "$DEADLINE" -gt "$(date +%s)" ] || DEADLINE=$((DEADLINE + 86400))
+  echo "deadline: $(date -d "@$DEADLINE")"
+fi
 
 stop_vllm() {
   echo
@@ -124,8 +140,24 @@ for phase in "${PHASES[@]}"; do
   LOG="logs/gpu_load_${phase}_$(date +%Y%m%dT%H%M%S).log"
   echo "phase=$phase arms=[$ARMS] levels=[$LEVELS] prefix=$PREFIX -> $LOG"
 
-  python3 scripts/sweep.py "$CONFIG" --arms $ARMS --pad-tokens $LEVELS \
-      --name-prefix "$PREFIX" --resume $EXTRA 2>&1 | tee "$LOG"
+  RUN=(python3 scripts/sweep.py "$CONFIG" --arms $ARMS --pad-tokens $LEVELS
+       --name-prefix "$PREFIX" --resume $EXTRA)
+  if [ -n "$DEADLINE" ]; then
+    left=$(( DEADLINE - $(date +%s) ))
+    if [ "$left" -le 0 ]; then
+      echo "[$(date)] deadline reached; not starting $phase"; break
+    fi
+    # timeout signals its whole process group, so the run.py children get
+    # the SIGINT too; KILL two minutes later if anything ignores it
+    RUN=(timeout -s INT -k 120 "$left" "${RUN[@]}")
+  fi
+  rc=0
+  "${RUN[@]}" 2>&1 | tee "$LOG" || rc=$?
+  if [ -n "$DEADLINE" ] && { [ "$rc" = 124 ] || [ "$rc" = 137 ]; }; then
+    echo "[$(date)] deadline reached during $phase; rerun the same command to resume"
+    break
+  fi
+  [ "$rc" = 0 ] || exit "$rc"
 
   echo
   echo "done: $phase. Leader-peak lines (H2 manipulation check):"
