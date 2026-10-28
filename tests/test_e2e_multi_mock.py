@@ -37,7 +37,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from mock_openai import MockOpenAIServer, text_response, tool_call_response
+from mock_openai import (MockOpenAIServer, parallel_tool_calls_response,
+                         text_response, tool_call_response)
 
 from harness.architectures.multi_common import (
     LOOKUP, MEMORY_DIGEST, MEMORY_FULL, MEMORY_NONE, ORCHESTRATOR_WRITES,
@@ -167,6 +168,10 @@ def check_fanout(task_index: int) -> bool:
     Beyond the strict checks in check(): every fan-out task must reach its own
     worker starting from the same context size (no worker inherits another's
     reads), and the delegation count must be one per task plus the write.
+
+    The first task issues its reads plus extra calls IN ONE TURN, past the
+    tool-call budget, as qwen did in the first smoke run. The calls past the
+    budget must be refused before env.step, so the reward is unaffected.
     """
     from harness.architectures import FANOUT_WORKER_STEPS, get_solver
     from harness.config import ModelSpec, RunConfig
@@ -177,10 +182,17 @@ def check_fanout(task_index: int) -> bool:
     report = text_response("STATUS: DONE\nFACTS: see tool output\nMISSING: NONE")
     size = max(1, FANOUT_WORKER_STEPS - 1)
     chunks = [reads[i:i + size] for i in range(0, len(reads), size)]
+    first = chunks[0]
+    user_id = next((a.kwargs["user_id"] for a in reads if "user_id" in a.kwargs),
+                   "yusuf_rossi_9620")
+    extra = [("get_user_details", {"user_id": user_id})] * (
+        FANOUT_WORKER_STEPS - len(first) + 2)
     scripts = {
-        LOOKUP: [step for chunk in chunks
-                 for step in [tool_call_response(a.name, a.kwargs)
-                              for a in chunk] + [report]],
+        LOOKUP: ([parallel_tool_calls_response(
+                     [(a.name, a.kwargs) for a in first] + extra), report]
+                 + [step for chunk in chunks[1:]
+                    for step in [tool_call_response(a.name, a.kwargs)
+                                 for a in chunk] + [report]]),
         SUPERVISOR: [
             tool_call_response("call_lookup_agents", {"tasks": [
                 f"Look up entity {i}." for i in range(1, len(chunks) + 1)]}),
@@ -232,11 +244,26 @@ def check_fanout(task_index: int) -> bool:
     # task carries the same number of messages
     seen = server.msgs_seen.get(LOOKUP, [])
     starts, k = [], 0
-    for chunk in chunks:
+    for i, chunk in enumerate(chunks):
         starts.append(seen[k] if k < len(seen) else None)
-        k += len(chunk) + 1
+        k += 2 if i == 0 else len(chunk) + 1
     if len(set(starts)) != 1 or None in starts:
         failures.append(f"fan-out workers did not start fresh: {starts}")
+    # the budget: tool calls that reached env inside the first delegation
+    traj, inside, n_first = rec["trajectory"], False, 0
+    for s in traj:
+        if s["role"] == "delegation_start":
+            inside = s["worker"] == LOOKUP
+        elif s["role"] == "delegation_end":
+            if inside:
+                break
+        elif inside and s.get("name"):
+            n_first += 1
+    print(f"    first task: {len(first) + len(extra)} calls issued in one turn, "
+          f"{n_first} reached env (budget {FANOUT_WORKER_STEPS})")
+    if n_first != FANOUT_WORKER_STEPS:
+        failures.append(f"first fan-out task ran {n_first} tool calls; "
+                        f"budget is {FANOUT_WORKER_STEPS}")
     lookup_ends = [s for s in rec["trajectory"]
                    if s["role"] == "delegation_end" and s["worker"] == LOOKUP]
     if len(lookup_ends) != len(chunks):

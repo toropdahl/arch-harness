@@ -25,6 +25,12 @@ def tool_call_response(name: str, kwargs: dict) -> dict:
     return {"tool_call": {"name": name, "arguments": json.dumps(kwargs)}}
 
 
+def parallel_tool_calls_response(calls: list[tuple[str, dict]]) -> dict:
+    """One assistant turn issuing several tool calls at once."""
+    return {"tool_calls": [{"name": n, "arguments": json.dumps(k)}
+                           for n, k in calls]}
+
+
 def text_response(content: str) -> dict:
     return {"content": content}
 
@@ -156,15 +162,17 @@ class MockOpenAIServer:
 
     @staticmethod
     def _wrap(model: str, step: dict) -> dict:
-        if "tool_call" in step:
+        if "tool_call" in step or "tool_calls" in step:
+            fns = step.get("tool_calls") or [step["tool_call"]]
+            base = int(time.time() * 1e6)
             message = {
                 "role": "assistant",
                 "content": None,
                 "tool_calls": [{
-                    "id": f"call_{int(time.time() * 1e6)}",
+                    "id": f"call_{base}_{i}",
                     "type": "function",
-                    "function": step["tool_call"],
-                }],
+                    "function": fn,
+                } for i, fn in enumerate(fns)],
             }
             finish = "tool_calls"
         else:

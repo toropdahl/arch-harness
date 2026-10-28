@@ -31,6 +31,8 @@ its own ServingMeter, so cost per role is logged separately.
 
 from __future__ import annotations
 
+import threading
+
 from langchain.agents import create_agent
 from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.tools import StructuredTool
@@ -48,6 +50,7 @@ from .multi_common import (
     LOOKUP,
     MAX_WORKER_STEPS,
     MEMORY_NONE,
+    SHARED_TOOLS,
     ORCHESTRATOR_WRITES,
     STRICT,
     TRANSACTION_READS,
@@ -82,10 +85,69 @@ def _make_llm(cfg: RunConfig, role: str, meters: dict[str, ServingMeter]):
     return make_metered_llm(spec, meters[role])
 
 
+class ToolCallBudget:
+    """Domain tool calls left in the current fan-out task.
+
+    The step limit counts model turns, not tool calls, and one turn can issue
+    several calls in parallel: in the first smoke run a single task made 5
+    get_order_details calls in one turn and the worker reached 91k tokens.
+    This counts the calls themselves. think/calculate are free -- they read
+    nothing and are never padded.
+
+    Locked because LangGraph's tool node runs one turn's parallel calls in
+    threads.
+    """
+
+    def __init__(self, limit: int):
+        self.limit = limit
+        self.left = limit
+        self._lock = threading.Lock()
+
+    def reset(self) -> None:
+        with self._lock:
+            self.left = self.limit
+
+    def take(self) -> bool:
+        """Spend one call; False once the budget is used up."""
+        with self._lock:
+            if self.left <= 0:
+                return False
+            self.left -= 1
+            return True
+
+
+def _budgeted(tools: list[StructuredTool],
+              budget: ToolCallBudget) -> list[StructuredTool]:
+    """Wrap domain tools so calls past the budget are refused, not run.
+
+    A refused call never reaches env.step, so it adds no padded observation
+    and no action to the trajectory; the worker gets an error string telling
+    it to report what it has.
+    """
+    out = []
+    for t in tools:
+        if t.name in SHARED_TOOLS:
+            out.append(t)
+            continue
+
+        def _call(_t=t, **kwargs) -> str:
+            if not budget.take():
+                return (f"Error: this task's budget of {budget.limit} tool "
+                        f"calls is used up and the call was not run. Do not "
+                        f"call more tools. Report what you found, and list "
+                        f"what is still needed under MISSING.")
+            return _t.func(**kwargs)
+
+        out.append(StructuredTool(name=t.name, description=t.description,
+                                  args_schema=t.args_schema, func=_call))
+    return out
+
+
 def _make_worker_agent(role: str, session: TauSession,
                        groups: dict[str, list[dict]], llm,
                        layout: str = STRICT, memory: str = MEMORY_NONE,
-                       step_limit: int = WORKER_STEP_LIMIT):
+                       step_limit: int = WORKER_STEP_LIMIT,
+                       budget: ToolCallBudget | None = None):
     """Build one worker: its slice of the domain tools + the worker prompt.
 
     Built once per episode and reused across delegations. That is safe
@@ -94,9 +156,12 @@ def _make_worker_agent(role: str, session: TauSession,
     agent object. The step budget belongs to the agent, not to any single
     delegation, so it is baked in here.
     """
+    tools = _make_tools(session, tools_for_role(groups, role, layout))
+    if budget is not None:
+        tools = _budgeted(tools, budget)
     agent = create_agent(
         model=llm,
-        tools=_make_tools(session, tools_for_role(groups, role, layout)),
+        tools=tools,
         # role-specific policy + a frame telling the worker how to read the
         # second-person language the policy still contains
         system_prompt=worker_prompt(role, session.wiki, memory),
@@ -209,23 +274,29 @@ FANOUT_LOOKUP_TOOL = {
 
 
 def _make_fanout_lookup_tool(lookup_agent, session: TauSession,
-                             memory: WorkerMemory) -> StructuredTool:
+                             memory: WorkerMemory,
+                             budget: ToolCallBudget) -> StructuredTool:
     """call_lookup_agents: run each task in its own stateless lookup worker.
 
     Tasks run one after another, not in threads: TauSession is not
     thread-safe, and sequential runs keep each delegation's start/end entries
     adjacent in the trajectory, which the communication metrics rely on. Each
     task is a full delegation (logged, counted against the cap) with a fresh
-    message list, so no worker context ever holds more than one task's reads.
+    message list and a fresh tool-call budget, so no worker context ever
+    holds more than FANOUT_WORKER_STEPS reads.
     """
+
+    def _one(task: str) -> str:
+        budget.reset()
+        return _run_worker(LOOKUP, task, lookup_agent, session, memory,
+                           steps=FANOUT_WORKER_STEPS)
+
     def _call(**kwargs) -> str:
         tasks = [str(t) for t in (kwargs.get("tasks") or []) if str(t).strip()]
         if not tasks:
             return "Error: call_lookup_agents needs at least one task."
         run, extra = tasks[:FANOUT_MAX_TASKS], tasks[FANOUT_MAX_TASKS:]
-        reports = [f"[{i}] " + _run_worker(LOOKUP, task, lookup_agent, session,
-                                           memory, steps=FANOUT_WORKER_STEPS)
-                   for i, task in enumerate(run, 1)]
+        reports = [f"[{i}] " + _one(task) for i, task in enumerate(run, 1)]
         if extra:
             reports.append(f"Not run: {len(extra)} task(s) beyond the limit of "
                            f"{FANOUT_MAX_TASKS} per call. Send them in another "
@@ -241,7 +312,7 @@ def _make_supervisor_agent(session: TauSession, cfg: RunConfig,
                            groups: dict[str, list[dict]],
                            worker_agents: dict, llm,
                            memory: WorkerMemory, layout: str = STRICT,
-                           fanout: bool = False):
+                           budget: ToolCallBudget | None = None):
     """Build the supervisor: delegation tools + escalate/think, no data tools.
 
     tools_for_role(SUPERVISOR) is deliberately tiny (transfer_to_human_agents
@@ -250,10 +321,11 @@ def _make_supervisor_agent(session: TauSession, cfg: RunConfig,
     cost show up in the token counts.
     """
     delegation = _make_delegation_tools(worker_agents, session, memory, layout)
+    fanout = budget is not None
     if fanout:
         delegation = [t for t in delegation if t.name != "call_lookup_agent"]
         delegation.insert(0, _make_fanout_lookup_tool(worker_agents[LOOKUP],
-                                                      session, memory))
+                                                      session, memory, budget))
     tools = delegation + _make_tools(session,
                                      tools_for_role(groups, SUPERVISOR, layout))
     agent = create_agent(
@@ -326,17 +398,19 @@ def _solve(session: TauSession, cfg: RunConfig,
     groups = partition_tools(session.tools_info)
     # built per episode, so memory never leaks between tasks
     memory = memory if memory is not None else WorkerMemory(MEMORY_NONE)
+    budget = ToolCallBudget(FANOUT_WORKER_STEPS) if fanout else None
     worker_agents = {
         role: _make_worker_agent(
             role, session, groups, _make_llm(cfg, role, meters), layout,
             memory.mode,
             fanout_step_limit_langgraph() if fanout and role == LOOKUP
-            else WORKER_STEP_LIMIT)
+            else WORKER_STEP_LIMIT,
+            budget if role == LOOKUP else None)
         for role in WORKERS_FOR_LAYOUT[layout]
     }
     supervisor = _make_supervisor_agent(
         session, cfg, groups, worker_agents,
-        _make_llm(cfg, SUPERVISOR, meters), memory, layout, fanout
+        _make_llm(cfg, SUPERVISOR, meters), memory, layout, budget
     )
 
     # Identical to langgraph_single.solve from here down: only the agent
