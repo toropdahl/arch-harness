@@ -59,7 +59,7 @@ IDS = re.compile(r"(?<!\d)\d{10}(?!\d)|#W\d{7}")
 PAD_KEY = "related_products"
 LEADER_ROLES = ("agent", "supervisor")
 ARM_COLOUR = {"single": "#2a78d6", "multi_homogeneous": "#eb6834",
-              "single_compact": "#1baf7a"}
+              "single_compact": "#1baf7a", "multi_fanout": "#eda100"}
 FALLBACK = "#898781"
 
 

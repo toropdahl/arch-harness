@@ -39,7 +39,10 @@ max_turns: 30
 max_delegations: 20
 # backstop only (runner warns above 5% truncated). Doubled from vllm_test:
 # loaded single-agent calls prefill up to ~120k tokens at ~9 tok/s decode.
-max_episode_seconds: 7200
+# Raised 7200 -> 10800 for l3 (16000): at 8000 the slowest single episode took
+# 3270s and l3 roughly doubles prefill. No l2 episode came near either value
+# (0 truncated), so l2 is unaffected.
+max_episode_seconds: 10800
 concurrency: 8
 
 task_indices: [

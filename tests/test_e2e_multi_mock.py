@@ -24,6 +24,7 @@ Strict, in the sense that it fails on anything short of a clean episode:
 Run:  python tests/test_e2e_multi_mock.py
       python tests/test_e2e_multi_mock.py --framework langgraph
       python tests/test_e2e_multi_mock.py --layout orchestrator_writes
+      python tests/test_e2e_multi_mock.py --fanout     # multi_fanout (langgraph)
 """
 
 from __future__ import annotations
@@ -159,6 +160,97 @@ def run(framework: str, layout: str, task_index: int,
     return record, server
 
 
+def check_fanout(task_index: int) -> bool:
+    """multi_fanout: one call_lookup_agents call fans the reads out over
+    several fresh workers, then the transaction worker writes.
+
+    Beyond the strict checks in check(): every fan-out task must reach its own
+    worker starting from the same context size (no worker inherits another's
+    reads), and the delegation count must be one per task plus the write.
+    """
+    from harness.architectures import FANOUT_WORKER_STEPS, get_solver
+    from harness.config import ModelSpec, RunConfig
+    from harness.runner import _run_episode
+
+    print(f"=== langgraph / multi_fanout / task {task_index}")
+    reads, writes = ground_truth_actions(task_index)
+    report = text_response("STATUS: DONE\nFACTS: see tool output\nMISSING: NONE")
+    size = max(1, FANOUT_WORKER_STEPS - 1)
+    chunks = [reads[i:i + size] for i in range(0, len(reads), size)]
+    scripts = {
+        LOOKUP: [step for chunk in chunks
+                 for step in [tool_call_response(a.name, a.kwargs)
+                              for a in chunk] + [report]],
+        SUPERVISOR: [
+            tool_call_response("call_lookup_agents", {"tasks": [
+                f"Look up entity {i}." for i in range(1, len(chunks) + 1)]}),
+            tool_call_response("call_transaction_agent",
+                               {"instruction": "Perform the exchange."}),
+            text_response("Your exchange has been processed. Anything else?"),
+        ],
+        TRANSACTION: [tool_call_response(a.name, a.kwargs)
+                      for a in writes] + [report],
+    }
+    server = MockOpenAIServer(AGENT_MODEL, [], OPENING,
+                              role_scripts=scripts).start()
+    saved = {k: os.environ.get(k) for k in ("OPENAI_API_BASE", "OPENAI_API_KEY")}
+    os.environ["OPENAI_API_BASE"] = server.base_url
+    os.environ["OPENAI_API_KEY"] = "mock"
+    try:
+        cfg = RunConfig(
+            run_name="e2e_multi_langgraph_fanout", framework="langgraph",
+            architecture="multi_fanout", env="retail",
+            task_indices=[task_index], max_turns=10,
+            models={"agent": ModelSpec(name=AGENT_MODEL,
+                                       base_url=server.base_url,
+                                       api_key_env="MOCK_KEY")},
+            pricing={AGENT_MODEL: {"input": 1.0, "output": 2.0}},
+        )
+        rec = _run_episode(cfg, get_solver("langgraph", "multi_fanout"),
+                           task_index, trial=0)
+    finally:
+        server.stop()
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+    print(f"    reward={rec['reward']}  terminated_by={rec['terminated_by']}  "
+          f"delegations={rec['n_delegations']}  fan-out tasks={len(chunks)}")
+    failures = []
+    if rec["error"]:
+        failures.append("solver raised:\n" + rec["error"])
+    if rec["reward"] != 1.0:
+        failures.append(f"reward {rec['reward']} != 1.0")
+    if rec["n_delegations"] != len(chunks) + 1:
+        failures.append(f"n_delegations {rec['n_delegations']} "
+                        f"!= {len(chunks) + 1}")
+    if server.overruns:
+        failures.append(f"roles overran their script: {server.overruns}")
+    # each fan-out task starts a fresh worker: the first request of every
+    # task carries the same number of messages
+    seen = server.msgs_seen.get(LOOKUP, [])
+    starts, k = [], 0
+    for chunk in chunks:
+        starts.append(seen[k] if k < len(seen) else None)
+        k += len(chunk) + 1
+    if len(set(starts)) != 1 or None in starts:
+        failures.append(f"fan-out workers did not start fresh: {starts}")
+    lookup_ends = [s for s in rec["trajectory"]
+                   if s["role"] == "delegation_end" and s["worker"] == LOOKUP]
+    if len(lookup_ends) != len(chunks):
+        failures.append(f"{len(lookup_ends)} lookup delegations logged, "
+                        f"expected {len(chunks)}")
+    if failures:
+        print("    FAIL")
+        for f in failures:
+            print("      - " + f.replace("\n", "\n        "))
+        return False
+    print("    PASS")
+    return True
+
+
 def check(framework: str, layout: str, task_index: int,
           memory: str = MEMORY_NONE) -> bool:
     print(f"=== {framework} / {layout} / memory={memory} / task {task_index}")
@@ -237,7 +329,11 @@ def main() -> None:
                     choices=(MEMORY_NONE, MEMORY_FULL, MEMORY_DIGEST,
                              MEMORY_LEDGER, "all"))
     ap.add_argument("--task", type=int, default=TASK_INDEX)
+    ap.add_argument("--fanout", action="store_true",
+                    help="test multi_fanout only (langgraph)")
     args = ap.parse_args()
+    if args.fanout:
+        sys.exit(0 if check_fanout(args.task) else 1)
 
     frameworks = (("openai_sdk", "langgraph") if args.framework == "both"
                   else (args.framework,))

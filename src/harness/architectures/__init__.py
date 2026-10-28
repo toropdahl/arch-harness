@@ -22,9 +22,13 @@ SolveFn = Callable[[TauSession, RunConfig, dict[str, ServingMeter]], None]
 # Budgets live in limits.py; re-exported here because every solver already
 # imports from this module.
 from .limits import (  # noqa: E402,F401
+    FANOUT_DELEGATION_FACTOR,
+    FANOUT_MAX_TASKS,
+    FANOUT_WORKER_STEPS,
     MAX_DELEGATIONS,
     MAX_WORKER_STEPS,
     agent_call_budget,
+    fanout_step_limit_langgraph,
     langgraph_recursion_limit,
     sdk_max_turns,
     worker_max_turns_sdk,

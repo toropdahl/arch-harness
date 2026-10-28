@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from .memory import MEMORY_DIGEST, MEMORY_FULL, MEMORY_NONE
 from .policy import policy_for_role
+from .limits import FANOUT_MAX_TASKS
 from .roles import ORCHESTRATOR_WRITES, SUPERVISOR
 
 
@@ -228,12 +229,29 @@ def worker_prompt(role: str, wiki: str, memory: str = MEMORY_NONE) -> str:
     )
 
 
+# multi_fanout only. Inserted ahead of the protocol by supervisor_prompt, so
+# every other arm's prompt is unchanged byte for byte.
+FANOUT_RULE = f"""# Parallel lookups
+
+Your lookup tool is call_lookup_agents. It takes a list of tasks and gives
+each task to its own lookup specialist, so no specialist has to hold
+everything at once.
+- One entity per task: one user, one order, or one product. To check three
+  orders, send three tasks in one call -- never one task naming all three.
+- Each task must be self-contained: specialists cannot see each other's tasks.
+- You get one report per task, numbered in the order you sent them.
+- At most {FANOUT_MAX_TASKS} tasks per call. A specialist may make only a few
+  tool calls, so a task that needs more is reported back unfinished: split it.
+"""
+
+
 def supervisor_prompt(layout: str, wiki: str,
-                      memory: str = MEMORY_NONE) -> str:
+                      memory: str = MEMORY_NONE, fanout: bool = False) -> str:
     """Assemble the supervisor's full system prompt for a tool layout."""
     template = (SUPERVISOR_PROMPT_ORCHESTRATOR_WRITES
                 if layout == ORCHESTRATOR_WRITES else SUPERVISOR_PROMPT)
+    protocol = coordination_protocol(memory)
     return template.format(
-        protocol=coordination_protocol(memory),
+        protocol=(FANOUT_RULE + "\n" + protocol) if fanout else protocol,
         wiki=policy_for_role(SUPERVISOR, wiki),
     )

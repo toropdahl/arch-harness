@@ -33,6 +33,28 @@ MAX_WORKER_STEPS = 10
 MAX_DELEGATIONS = 20
 
 
+# Fan-out lookup (multi_fanout). The base multi arm moves the read load off the
+# leader but not off the lookup worker: one delegation reads a user and all
+# their orders, so at 8000 padding tokens the lookup worker peaked at a median
+# 61k prompt tokens against the single agent's 66k (qwen l2, 2026-10-28). The
+# load was relocated, not spread. Fan-out sends one entity per worker:
+#
+#   FANOUT_MAX_TASKS        sub-tasks in one call_lookup_agents call
+#   FANOUT_WORKER_STEPS     tool calls one sub-task may make. 4 covers the
+#                           longest single-entity lookup (find_user_id +
+#                           get_user_details, or list_all_product_types +
+#                           get_product_details) with room for one retry, and
+#                           bounds a worker to 4 padded reads.
+#   FANOUT_DELEGATION_FACTOR  each sub-task is logged as a delegation, and one
+#                           fat lookup becomes several thin ones, so the
+#                           per-episode cap is scaled. The spend ceiling in
+#                           worker steps stays below the base arm's:
+#                           40 x 4 = 160 < 20 x 10 = 200.
+FANOUT_MAX_TASKS = 6
+FANOUT_WORKER_STEPS = 4
+FANOUT_DELEGATION_FACTOR = 2
+
+
 def agent_call_budget(max_turns: int) -> int:
     """Model calls one agent may make within a single customer turn."""
     return 2 * max_turns + 10
@@ -52,6 +74,11 @@ def sdk_max_turns(max_turns: int) -> int:
 def worker_step_limit_langgraph() -> int:
     """MAX_WORKER_STEPS in LangGraph graph steps."""
     return 2 * MAX_WORKER_STEPS + 1
+
+
+def fanout_step_limit_langgraph() -> int:
+    """FANOUT_WORKER_STEPS in LangGraph graph steps."""
+    return 2 * FANOUT_WORKER_STEPS + 1
 
 
 def worker_max_turns_sdk() -> int:

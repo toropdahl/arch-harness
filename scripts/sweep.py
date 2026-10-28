@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from harness.config import load_config
 
 RUN = Path(__file__).resolve().parent / "run.py"
-ARMS = ("single", "single_compact", "multi_homogeneous", "multi_orchestrator_writes",
+ARMS = ("single", "single_compact", "multi_homogeneous", "multi_fanout", "multi_orchestrator_writes",
         "multi_transaction_reads",
     "multi_transaction_verify", "multi_stateful_digest",
         "multi_stateful_full", "multi_stateful_ledger")

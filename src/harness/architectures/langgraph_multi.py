@@ -2,6 +2,8 @@
 
     multi_homogeneous           strict layout: supervisor holds no data tools
     multi_orchestrator_writes   supervisor holds the write tools
+    multi_fanout                strict, but each lookup goes to its own fresh
+                                worker, one entity per worker
 
 Both call _solve() with a different layout; everything else is identical, so
 a difference in results is attributable to the layout. Roles, prompts and the
@@ -34,13 +36,16 @@ from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.tools import StructuredTool
 from langgraph.errors import GraphRecursionError
 
-from . import (langgraph_recursion_limit, register,
+from . import (FANOUT_DELEGATION_FACTOR, FANOUT_MAX_TASKS,
+               FANOUT_WORKER_STEPS, fanout_step_limit_langgraph,
+               langgraph_recursion_limit, register,
                worker_step_limit_langgraph)
 from .langgraph_single import _make_tools, final_text, make_metered_llm
 from ..config import RunConfig
 from ..metrics import ServingMeter
 from ..tau_adapter import TauSession
 from .multi_common import (
+    LOOKUP,
     MAX_WORKER_STEPS,
     MEMORY_NONE,
     ORCHESTRATOR_WRITES,
@@ -79,7 +84,8 @@ def _make_llm(cfg: RunConfig, role: str, meters: dict[str, ServingMeter]):
 
 def _make_worker_agent(role: str, session: TauSession,
                        groups: dict[str, list[dict]], llm,
-                       layout: str = STRICT, memory: str = MEMORY_NONE):
+                       layout: str = STRICT, memory: str = MEMORY_NONE,
+                       step_limit: int = WORKER_STEP_LIMIT):
     """Build one worker: its slice of the domain tools + the worker prompt.
 
     Built once per episode and reused across delegations. That is safe
@@ -95,11 +101,12 @@ def _make_worker_agent(role: str, session: TauSession,
         # second-person language the policy still contains
         system_prompt=worker_prompt(role, session.wiki, memory),
     )
-    return agent.with_config(recursion_limit=WORKER_STEP_LIMIT)
+    return agent.with_config(recursion_limit=step_limit)
 
 
 def _run_worker(role: str, instruction: str, agent,
-                session: TauSession, memory: WorkerMemory) -> str:
+                session: TauSession, memory: WorkerMemory,
+                steps: int = MAX_WORKER_STEPS) -> str:
     """One delegation: one instruction in, one text report out.
 
     Whether the worker is stateless lives entirely in the message list below.
@@ -135,7 +142,7 @@ def _run_worker(role: str, instruction: str, agent,
         memory.update(role, full=state["messages"],
                       digest=[turn, AIMessage(content=report)])
     except GraphRecursionError:
-        report = (f"Error: the {role} agent hit its {MAX_WORKER_STEPS}-step "
+        report = (f"Error: the {role} agent hit its {steps}-step "
                   f"budget without finishing. Send a smaller instruction.")
     except Exception as exc:  # noqa: BLE001 - reported, not swallowed
         report = f"Error: the {role} agent failed: {exc!r}"
@@ -174,10 +181,67 @@ def _make_delegation_tools(worker_agents: dict, session: TauSession,
     return tools
 
 
+FANOUT_LOOKUP_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "call_lookup_agents",
+        "description": (
+            "Delegate read-only lookups (users, orders, products, prices). "
+            "Each task goes to its own lookup specialist with no memory and no "
+            "view of the other tasks: one entity per task, all context "
+            "included. Returns one numbered report per task."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "tasks": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "minItems": 1,
+                    "maxItems": FANOUT_MAX_TASKS,
+                    "description": "Self-contained instructions, one entity each.",
+                }
+            },
+            "required": ["tasks"],
+        },
+    },
+}
+
+
+def _make_fanout_lookup_tool(lookup_agent, session: TauSession,
+                             memory: WorkerMemory) -> StructuredTool:
+    """call_lookup_agents: run each task in its own stateless lookup worker.
+
+    Tasks run one after another, not in threads: TauSession is not
+    thread-safe, and sequential runs keep each delegation's start/end entries
+    adjacent in the trajectory, which the communication metrics rely on. Each
+    task is a full delegation (logged, counted against the cap) with a fresh
+    message list, so no worker context ever holds more than one task's reads.
+    """
+    def _call(**kwargs) -> str:
+        tasks = [str(t) for t in (kwargs.get("tasks") or []) if str(t).strip()]
+        if not tasks:
+            return "Error: call_lookup_agents needs at least one task."
+        run, extra = tasks[:FANOUT_MAX_TASKS], tasks[FANOUT_MAX_TASKS:]
+        reports = [f"[{i}] " + _run_worker(LOOKUP, task, lookup_agent, session,
+                                           memory, steps=FANOUT_WORKER_STEPS)
+                   for i, task in enumerate(run, 1)]
+        if extra:
+            reports.append(f"Not run: {len(extra)} task(s) beyond the limit of "
+                           f"{FANOUT_MAX_TASKS} per call. Send them in another "
+                           f"call.")
+        return "\n\n".join(reports)
+
+    fn = FANOUT_LOOKUP_TOOL["function"]
+    return StructuredTool(name=fn["name"], description=fn["description"],
+                          args_schema=fn["parameters"], func=_call)
+
+
 def _make_supervisor_agent(session: TauSession, cfg: RunConfig,
                            groups: dict[str, list[dict]],
                            worker_agents: dict, llm,
-                           memory: WorkerMemory, layout: str = STRICT):
+                           memory: WorkerMemory, layout: str = STRICT,
+                           fanout: bool = False):
     """Build the supervisor: delegation tools + escalate/think, no data tools.
 
     tools_for_role(SUPERVISOR) is deliberately tiny (transfer_to_human_agents
@@ -185,12 +249,18 @@ def _make_supervisor_agent(session: TauSession, cfg: RunConfig,
     delegation tool, which is what makes the architecture's coordination
     cost show up in the token counts.
     """
-    tools = (_make_delegation_tools(worker_agents, session, memory, layout)
-             + _make_tools(session, tools_for_role(groups, SUPERVISOR, layout)))
+    delegation = _make_delegation_tools(worker_agents, session, memory, layout)
+    if fanout:
+        delegation = [t for t in delegation if t.name != "call_lookup_agent"]
+        delegation.insert(0, _make_fanout_lookup_tool(worker_agents[LOOKUP],
+                                                      session, memory))
+    tools = delegation + _make_tools(session,
+                                     tools_for_role(groups, SUPERVISOR, layout))
     agent = create_agent(
         model=llm,
         tools=tools,
-        system_prompt=supervisor_prompt(layout, session.wiki, memory.mode),
+        system_prompt=supervisor_prompt(layout, session.wiki, memory.mode,
+                                        fanout=fanout),
     )
     # Same budget the single-agent baseline uses, for comparability.
     return agent.with_config(
@@ -228,9 +298,26 @@ def solve_transaction_verify(session: TauSession, cfg: RunConfig,
     _solve(session, cfg, meters, TRANSACTION_VERIFY)
 
 
+@register("langgraph", "multi_fanout")
+def solve_fanout(session: TauSession, cfg: RunConfig,
+                 meters: dict[str, ServingMeter]) -> None:
+    """Strict layout, but lookups fan out: one entity per fresh worker.
+
+    Tests the load-spreading hypothesis directly. Under multi_homogeneous one
+    lookup delegation reads a user and all their orders, so the lookup worker
+    carries nearly the single agent's load. Here no context -- leader or
+    worker -- holds more than one entity's reads. Everything else (roles,
+    policy slices, protocol, transaction worker) is identical to
+    multi_homogeneous, so a difference between the two is the fan-out.
+    """
+    # see FANOUT_DELEGATION_FACTOR in limits.py
+    session.max_delegations = cfg.max_delegations * FANOUT_DELEGATION_FACTOR
+    _solve(session, cfg, meters, STRICT, fanout=True)
+
+
 def _solve(session: TauSession, cfg: RunConfig,
            meters: dict[str, ServingMeter], layout: str,
-           memory: WorkerMemory | None = None) -> None:
+           memory: WorkerMemory | None = None, fanout: bool = False) -> None:
     """Shared by every langgraph multi-agent arm.
 
     `memory` is supplied by the stateful arms (see langgraph_stateful.py);
@@ -240,14 +327,16 @@ def _solve(session: TauSession, cfg: RunConfig,
     # built per episode, so memory never leaks between tasks
     memory = memory if memory is not None else WorkerMemory(MEMORY_NONE)
     worker_agents = {
-        role: _make_worker_agent(role, session, groups,
-                                 _make_llm(cfg, role, meters), layout,
-                                 memory.mode)
+        role: _make_worker_agent(
+            role, session, groups, _make_llm(cfg, role, meters), layout,
+            memory.mode,
+            fanout_step_limit_langgraph() if fanout and role == LOOKUP
+            else WORKER_STEP_LIMIT)
         for role in WORKERS_FOR_LAYOUT[layout]
     }
     supervisor = _make_supervisor_agent(
         session, cfg, groups, worker_agents,
-        _make_llm(cfg, SUPERVISOR, meters), memory, layout
+        _make_llm(cfg, SUPERVISOR, meters), memory, layout, fanout
     )
 
     # Identical to langgraph_single.solve from here down: only the agent

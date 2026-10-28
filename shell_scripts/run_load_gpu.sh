@@ -3,7 +3,10 @@
 # Plan: notes/2026-10-25-context-load-plan.md. Config: configs/vllm_load.yaml.
 #
 #   bash shell_scripts/run_load_gpu.sh l2            # 3 arms @ 8000 tokens (decisive, ~11h)
-#   bash shell_scripts/run_load_gpu.sh l3            # single + multi @ 16000 (~10h)
+#   bash shell_scripts/run_load_gpu.sh smoke-fanout  # 2 tasks, multi_fanout @ 8000 (~15 min)
+#   bash shell_scripts/run_load_gpu.sh fanout        # multi_fanout @ 8000 (~5h; pairs with l2)
+#   bash shell_scripts/run_load_gpu.sh l3            # single + multi + fanout @ 16000 (~18h)
+#   bash shell_scripts/run_load_gpu.sh fanout-l0     # multi_fanout @ 0 (~3h; fanout DiD baseline)
 #   bash shell_scripts/run_load_gpu.sh l0            # single_compact @ 0 (~1.5h)
 #   bash shell_scripts/run_load_gpu.sh l1            # 3 arms @ 2000 tokens (~8h)
 #   bash shell_scripts/run_load_gpu.sh l0-baselines  # re-run single + multi @ 0 (~4.7h, optional)
@@ -44,7 +47,7 @@ done
 cd "$(dirname "$0")/.."
 CONFIG=configs/vllm_load.yaml
 
-usage() { sed -n '2,32p' "$0"; exit 2; }
+usage() { sed -n '2,35p' "$0"; exit 2; }
 [ ${#PHASES[@]} -gt 0 ] || usage
 
 # phase -> ARMS LEVELS EXTRA PREFIX; validated up front so a typo in the last
@@ -53,11 +56,15 @@ phase_spec() {
   EXTRA=""; PREFIX=load_
   case "$1" in
     l2)           ARMS="single multi_homogeneous single_compact"; LEVELS="8000" ;;
-    l3)           ARMS="single multi_homogeneous";                LEVELS="16000" ;;
+    fanout)       ARMS="multi_fanout";                            LEVELS="8000" ;;
+    fanout-l0)    ARMS="multi_fanout";                            LEVELS="0" ;;
+    l3)           ARMS="multi_fanout multi_homogeneous single";   LEVELS="16000" ;;
     l1)           ARMS="single multi_homogeneous single_compact"; LEVELS="2000" ;;
     l0)           ARMS="single_compact";                          LEVELS="0" ;;
     l0-baselines) ARMS="single multi_homogeneous";                LEVELS="0" ;;
     smoke)        ARMS="single multi_homogeneous single_compact"; LEVELS="8000"
+                  EXTRA="--tasks 2"; PREFIX=smoke_load_ ;;
+    smoke-fanout) ARMS="multi_fanout";                            LEVELS="8000"
                   EXTRA="--tasks 2"; PREFIX=smoke_load_ ;;
     *) return 1 ;;
   esac
