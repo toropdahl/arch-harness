@@ -80,11 +80,6 @@ def worker_step_limit_langgraph() -> int:
     return 2 * MAX_WORKER_STEPS + 1
 
 
-def fanout_step_limit_langgraph() -> int:
-    """FANOUT_WORKER_STEPS in LangGraph graph steps."""
-    return 2 * FANOUT_WORKER_STEPS + 1
-
-
 def worker_max_turns_sdk() -> int:
     """MAX_WORKER_STEPS in SDK turns (one turn is one AI invocation)."""
     return MAX_WORKER_STEPS + 1

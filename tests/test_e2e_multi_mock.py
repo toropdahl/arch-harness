@@ -180,7 +180,7 @@ def check_fanout(task_index: int) -> bool:
     print(f"=== langgraph / multi_fanout / task {task_index}")
     reads, writes = ground_truth_actions(task_index)
     report = text_response("STATUS: DONE\nFACTS: see tool output\nMISSING: NONE")
-    size = max(1, FANOUT_WORKER_STEPS - 1)
+    size = FANOUT_WORKER_STEPS   # sequential tasks use the full budget
     chunks = [reads[i:i + size] for i in range(0, len(reads), size)]
     first = chunks[0]
     user_id = next((a.kwargs["user_id"] for a in reads if "user_id" in a.kwargs),
@@ -190,9 +190,14 @@ def check_fanout(task_index: int) -> bool:
     scripts = {
         LOOKUP: ([parallel_tool_calls_response(
                      [(a.name, a.kwargs) for a in first] + extra), report]
+                 # later tasks: the full budget sequentially, then a call past
+                 # it (refused) and a think, as qwen does, before the report
                  + [step for chunk in chunks[1:]
                     for step in [tool_call_response(a.name, a.kwargs)
-                                 for a in chunk] + [report]]),
+                                 for a in chunk]
+                    + [tool_call_response(chunk[0].name, chunk[0].kwargs),
+                       tool_call_response("think", {"thought": "done"}),
+                       report]]),
         SUPERVISOR: [
             tool_call_response("call_lookup_agents", {"tasks": [
                 f"Look up entity {i}." for i in range(1, len(chunks) + 1)]}),
@@ -246,7 +251,7 @@ def check_fanout(task_index: int) -> bool:
     starts, k = [], 0
     for i, chunk in enumerate(chunks):
         starts.append(seen[k] if k < len(seen) else None)
-        k += 2 if i == 0 else len(chunk) + 1
+        k += 2 if i == 0 else len(chunk) + 3
     if len(set(starts)) != 1 or None in starts:
         failures.append(f"fan-out workers did not start fresh: {starts}")
     # the budget: tool calls that reached env inside the first delegation
@@ -266,6 +271,9 @@ def check_fanout(task_index: int) -> bool:
                         f"budget is {FANOUT_WORKER_STEPS}")
     lookup_ends = [s for s in rec["trajectory"]
                    if s["role"] == "delegation_end" and s["worker"] == LOOKUP]
+    for e in lookup_ends:
+        if e["report"].startswith("Error: the lookup agent hit"):
+            failures.append(f"a fan-out task ran out of steps: {e['report']}")
     if len(lookup_ends) != len(chunks):
         failures.append(f"{len(lookup_ends)} lookup delegations logged, "
                         f"expected {len(chunks)}")

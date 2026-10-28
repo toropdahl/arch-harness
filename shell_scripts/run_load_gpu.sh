@@ -147,9 +147,12 @@ for phase in "${PHASES[@]}"; do
     if [ "$left" -le 0 ]; then
       echo "[$(date)] deadline reached; not starting $phase"; break
     fi
-    # timeout signals its whole process group, so the run.py children get
-    # the SIGINT too; KILL two minutes later if anything ignores it
-    RUN=(timeout -s INT -k 120 "$left" "${RUN[@]}")
+    # --foreground keeps the sweep in the terminal's process group, so Ctrl-C
+    # still reaches it (without it, timeout moves the sweep into its own group
+    # and Ctrl-C did nothing). At the deadline only sweep.py gets the SIGINT;
+    # its subprocess.run then kills the running run.py, which loses only the
+    # episodes in flight. KILL two minutes later if anything ignores it.
+    RUN=(timeout --foreground -s INT -k 120 "$left" "${RUN[@]}")
   fi
   rc=0
   "${RUN[@]}" 2>&1 | tee "$LOG" || rc=$?

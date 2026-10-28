@@ -39,8 +39,7 @@ from langchain_core.tools import StructuredTool
 from langgraph.errors import GraphRecursionError
 
 from . import (FANOUT_DELEGATION_FACTOR, FANOUT_MAX_TASKS,
-               FANOUT_WORKER_STEPS, fanout_step_limit_langgraph,
-               langgraph_recursion_limit, register,
+               FANOUT_WORKER_STEPS, langgraph_recursion_limit, register,
                worker_step_limit_langgraph)
 from .langgraph_single import _make_tools, final_text, make_metered_llm
 from ..config import RunConfig
@@ -288,8 +287,7 @@ def _make_fanout_lookup_tool(lookup_agent, session: TauSession,
 
     def _one(task: str) -> str:
         budget.reset()
-        return _run_worker(LOOKUP, task, lookup_agent, session, memory,
-                           steps=FANOUT_WORKER_STEPS)
+        return _run_worker(LOOKUP, task, lookup_agent, session, memory)
 
     def _call(**kwargs) -> str:
         tasks = [str(t) for t in (kwargs.get("tasks") or []) if str(t).strip()]
@@ -398,13 +396,16 @@ def _solve(session: TauSession, cfg: RunConfig,
     groups = partition_tools(session.tools_info)
     # built per episode, so memory never leaks between tasks
     memory = memory if memory is not None else WorkerMemory(MEMORY_NONE)
+    # the fan-out cap is the tool-call budget. The model-turn limit stays at
+    # the base arm's: a worker needs spare turns after its last real call --
+    # for think, or to be refused one call past the budget -- and a turn
+    # limit sized to the budget (2*2+1 steps) aborted those tasks with no
+    # report at all (first full-run episode, test task 2).
     budget = ToolCallBudget(FANOUT_WORKER_STEPS) if fanout else None
     worker_agents = {
         role: _make_worker_agent(
             role, session, groups, _make_llm(cfg, role, meters), layout,
-            memory.mode,
-            fanout_step_limit_langgraph() if fanout and role == LOOKUP
-            else WORKER_STEP_LIMIT,
+            memory.mode, WORKER_STEP_LIMIT,
             budget if role == LOOKUP else None)
         for role in WORKERS_FOR_LAYOUT[layout]
     }
