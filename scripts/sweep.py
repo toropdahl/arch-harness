@@ -44,6 +44,9 @@ def main() -> None:
                          "arm); omit to use the config's context_load")
     ap.add_argument("--name-prefix", default="",
                     help="passed to run.py: prefix for every run_name")
+    ap.add_argument("--resume", action="store_true",
+                    help="passed to run.py: skip tasks already in each arm's "
+                         "episodes.jsonl (1-trial runs)")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
 
@@ -73,6 +76,8 @@ def main() -> None:
             cmd += ["--name-prefix", args.name_prefix]
         if args.tasks:
             cmd += ["--tasks", str(args.tasks)]
+        if args.resume:
+            cmd += ["--resume"]
         if args.concurrency:
             cmd += ["--concurrency", str(args.concurrency)]
         cmds.append(cmd)

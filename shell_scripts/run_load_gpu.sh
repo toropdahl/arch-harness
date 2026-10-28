@@ -3,36 +3,81 @@
 # Plan: notes/2026-10-25-context-load-plan.md. Config: configs/vllm_load.yaml.
 #
 #   bash shell_scripts/run_load_gpu.sh l2            # 3 arms @ 8000 tokens (decisive, ~11h)
+#   bash shell_scripts/run_load_gpu.sh l3            # single + multi @ 16000 (~10h)
 #   bash shell_scripts/run_load_gpu.sh l0            # single_compact @ 0 (~1.5h)
 #   bash shell_scripts/run_load_gpu.sh l1            # 3 arms @ 2000 tokens (~8h)
 #   bash shell_scripts/run_load_gpu.sh l0-baselines  # re-run single + multi @ 0 (~4.7h, optional)
 #   bash shell_scripts/run_load_gpu.sh smoke         # 2 tasks x 3 arms @ 8000 (~20 min)
 #
+# Several phases run one after another:  run_load_gpu.sh l2 l3
+# --shutdown stops the vLLM container when the script exits -- after the last
+# phase, or earlier if a phase fails or is interrupted -- so the GPUs are not
+# held when nobody is around:  run_load_gpu.sh --shutdown l2 l3
+#
+# Every phase resumes: tasks already in an arm's episodes.jsonl are skipped, so
+# a stopped run restarts where it was (episodes in flight when it stopped are
+# re-run). A finished arm is skipped entirely.
+#
 # Long phases: run inside tmux so an ssh drop does not kill them:
 #   tmux new -s load                                # then, inside it:
-#   bash shell_scripts/run_load_gpu.sh l2
+#   bash shell_scripts/run_load_gpu.sh --shutdown l2
 #   detach: Ctrl-b d    reattach: tmux attach -t load
 # Output is also tee'd to logs/gpu_load_<phase>_<time>.log.
+#
+# Do not git pull while this is running: bash reads the script as it runs, so
+# changing it underneath a live run can execute garbage.
 #
 # Every run is named load_test_langgraph_<arm>[_pad<N>], so nothing appends to
 # an existing results dir. Copy results/load_*/ back afterwards -- the
 # episodes.jsonl files, not just the logs.
 set -euo pipefail
 
-phase="${1:-}"
+VLLM_CONTAINER="${VLLM_CONTAINER:-vllm}"   # vLLM runs in Docker on vs-c1
+SHUTDOWN=0
+PHASES=()
+for a in "$@"; do
+  case "$a" in
+    --shutdown) SHUTDOWN=1 ;;
+    *) PHASES+=("$a") ;;
+  esac
+done
 cd "$(dirname "$0")/.."
 CONFIG=configs/vllm_load.yaml
-PREFIX=load_
 
-case "$phase" in
-  l2)           ARMS="single multi_homogeneous single_compact"; LEVELS="8000"; EXTRA="" ;;
-  l1)           ARMS="single multi_homogeneous single_compact"; LEVELS="2000"; EXTRA="" ;;
-  l0)           ARMS="single_compact";                          LEVELS="0";    EXTRA="" ;;
-  l0-baselines) ARMS="single multi_homogeneous";                LEVELS="0";    EXTRA="" ;;
-  smoke)        ARMS="single multi_homogeneous single_compact"; LEVELS="8000"
-                EXTRA="--tasks 2"; PREFIX=smoke_load_ ;;
-  *) sed -n '2,19p' "$0"; exit 2 ;;
-esac
+usage() { sed -n '2,32p' "$0"; exit 2; }
+[ ${#PHASES[@]} -gt 0 ] || usage
+
+# phase -> ARMS LEVELS EXTRA PREFIX; validated up front so a typo in the last
+# phase does not surface hours in
+phase_spec() {
+  EXTRA=""; PREFIX=load_
+  case "$1" in
+    l2)           ARMS="single multi_homogeneous single_compact"; LEVELS="8000" ;;
+    l3)           ARMS="single multi_homogeneous";                LEVELS="16000" ;;
+    l1)           ARMS="single multi_homogeneous single_compact"; LEVELS="2000" ;;
+    l0)           ARMS="single_compact";                          LEVELS="0" ;;
+    l0-baselines) ARMS="single multi_homogeneous";                LEVELS="0" ;;
+    smoke)        ARMS="single multi_homogeneous single_compact"; LEVELS="8000"
+                  EXTRA="--tasks 2"; PREFIX=smoke_load_ ;;
+    *) return 1 ;;
+  esac
+}
+for phase in "${PHASES[@]}"; do
+  phase_spec "$phase" || { echo "unknown phase: $phase"; usage; }
+done
+
+stop_vllm() {
+  echo
+  echo "[$(date)] --shutdown: stopping container $VLLM_CONTAINER"
+  docker stop "$VLLM_CONTAINER" && echo "[$(date)] vLLM stopped" \
+    || echo "[$(date)] docker stop $VLLM_CONTAINER FAILED -- stop it by hand"
+}
+# EXIT covers success, a failed phase (set -e) and Ctrl-C alike
+if [ "$SHUTDOWN" = 1 ]; then trap stop_vllm EXIT; fi
+if [ "$SHUTDOWN" = 1 ] && ! docker inspect "$VLLM_CONTAINER" >/dev/null 2>&1; then
+  echo "--shutdown: no docker container named $VLLM_CONTAINER (set VLLM_CONTAINER)"
+  trap - EXIT; exit 1
+fi
 
 # Python buffers stdout when it is redirected to a file, which left an earlier
 # run's log silent for its whole duration. Unbuffered, the log is live.
@@ -67,16 +112,20 @@ if mml and mml < 160_000:
 EOF
 
 mkdir -p logs
-LOG="logs/gpu_load_${phase}_$(date +%Y%m%dT%H%M%S).log"
-echo "phase=$phase arms=[$ARMS] levels=[$LEVELS] prefix=$PREFIX -> $LOG"
+for phase in "${PHASES[@]}"; do
+  phase_spec "$phase"
+  LOG="logs/gpu_load_${phase}_$(date +%Y%m%dT%H%M%S).log"
+  echo "phase=$phase arms=[$ARMS] levels=[$LEVELS] prefix=$PREFIX -> $LOG"
 
-python3 scripts/sweep.py "$CONFIG" --arms $ARMS --pad-tokens $LEVELS \
-    --name-prefix "$PREFIX" $EXTRA 2>&1 | tee "$LOG"
+  python3 scripts/sweep.py "$CONFIG" --arms $ARMS --pad-tokens $LEVELS \
+      --name-prefix "$PREFIX" --resume $EXTRA 2>&1 | tee "$LOG"
 
-echo
-echo "done: $phase. Leader-peak lines (H2 manipulation check):"
-grep "leader peak" "$LOG" || true
-echo
+  echo
+  echo "done: $phase. Leader-peak lines (H2 manipulation check):"
+  grep "leader peak" "$LOG" || true
+  echo
+done
+
 echo "analyse (once l2 is done, with the Oct 25 runs as L0):"
 echo "  python3 scripts/tools/analyze_load.py results/test_langgraph_single \\"
 echo "      results/test_langgraph_multi_homogeneous results/load_test_langgraph_* \\"
