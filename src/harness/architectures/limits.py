@@ -40,18 +40,22 @@ MAX_DELEGATIONS = 20
 # load was relocated, not spread. Fan-out sends one entity per worker:
 #
 #   FANOUT_MAX_TASKS        sub-tasks in one call_lookup_agents call
-#   FANOUT_WORKER_STEPS     tool calls one sub-task may make. 4 covers the
-#                           longest single-entity lookup (find_user_id +
+#   FANOUT_WORKER_STEPS     tool calls one sub-task may make, counted per
+#                           call (ToolCallBudget), so parallel calls in one
+#                           turn cannot exceed it. 2 covers the longest
+#                           single-entity lookup (find_user_id +
 #                           get_user_details, or list_all_product_types +
-#                           get_product_details) with room for one retry, and
-#                           bounds a worker to 4 padded reads.
+#                           get_product_details). Lowered from 4 after the
+#                           smoke run: a padded read costs ~14k real tokens at
+#                           pad 8000 (not 8k), so 4 reads reached 61k, and at
+#                           pad 16000 would approach the 131k window.
 #   FANOUT_DELEGATION_FACTOR  each sub-task is logged as a delegation, and one
 #                           fat lookup becomes several thin ones, so the
 #                           per-episode cap is scaled. The spend ceiling in
 #                           worker steps stays below the base arm's:
-#                           40 x 4 = 160 < 20 x 10 = 200.
+#                           40 x 2 = 80 < 20 x 10 = 200.
 FANOUT_MAX_TASKS = 6
-FANOUT_WORKER_STEPS = 4
+FANOUT_WORKER_STEPS = 2
 FANOUT_DELEGATION_FACTOR = 2
 
 
