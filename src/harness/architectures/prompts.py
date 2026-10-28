@@ -238,6 +238,13 @@ each task to its own lookup specialist, so no specialist has to hold
 everything at once.
 - One entity per task: one user, one order, or one product. To check three
   orders, send three tasks in one call -- never one task naming all three.
+- An item (one variant of a product) is not an entity and cannot be looked
+  up on its own: its options, price and availability come only from its
+  product. To find a variant, send one task for the product.
+- Put what you are looking for in the task, not just the id: the customer's
+  criteria (e.g. "product <product id>: list the variants matching <the
+  options the customer asked for>, with item id, options, price and
+  availability") or the facts you need from an order.
 - Each task must be self-contained: specialists cannot see each other's tasks.
 - You get one report per task, numbered in the order you sent them.
 - At most {FANOUT_MAX_TASKS} tasks per call. A specialist may make only a few
