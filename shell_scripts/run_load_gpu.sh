@@ -139,6 +139,7 @@ if mml and mml < 160_000:
 EOF
 
 mkdir -p logs
+HIT_DEADLINE=0
 for phase in "${PHASES[@]}"; do
   phase_spec "$phase"
   PREFIX="${PREFIX_TAG}${PREFIX}"
@@ -150,7 +151,7 @@ for phase in "${PHASES[@]}"; do
   if [ -n "$DEADLINE" ]; then
     left=$(( DEADLINE - $(date +%s) ))
     if [ "$left" -le 0 ]; then
-      echo "[$(date)] deadline reached; not starting $phase"; break
+      echo "[$(date)] deadline reached; not starting $phase"; HIT_DEADLINE=1; break
     fi
     # --foreground keeps the sweep in the terminal's process group, so Ctrl-C
     # still reaches it (without it, timeout moves the sweep into its own group
@@ -163,7 +164,7 @@ for phase in "${PHASES[@]}"; do
   "${RUN[@]}" 2>&1 | tee "$LOG" || rc=$?
   if [ -n "$DEADLINE" ] && { [ "$rc" = 124 ] || [ "$rc" = 137 ]; }; then
     echo "[$(date)] deadline reached during $phase; rerun the same command to resume"
-    break
+    HIT_DEADLINE=1; break
   fi
   [ "$rc" = 0 ] || exit "$rc"
 
@@ -172,6 +173,10 @@ for phase in "${PHASES[@]}"; do
   grep "leader peak" "$LOG" || true
   echo
 done
+
+# exit 3 when the deadline cut the schedule short, so a second command chained
+# with && does not start -- it would read --until=09:50 as TOMORROW's 09:50
+[ "$HIT_DEADLINE" = 0 ] || exit 3
 
 echo "analyse (once l2 is done, with the Oct 25 runs as L0):"
 echo "  python3 scripts/tools/analyze_load.py results/test_langgraph_single \\"
