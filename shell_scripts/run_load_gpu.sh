@@ -11,6 +11,8 @@
 #   bash shell_scripts/run_load_gpu.sh l1            # 3 arms @ 2000 tokens (~8h)
 #   bash shell_scripts/run_load_gpu.sh l0-baselines  # re-run single + multi @ 0 (~4.7h, optional)
 #   bash shell_scripts/run_load_gpu.sh smoke         # 2 tasks x 3 arms @ 8000 (~20 min)
+#   bash shell_scripts/run_load_gpu.sh smoke-handoff # 2 tasks, multi_handoff @ 8000
+#   bash shell_scripts/run_load_gpu.sh handoff-all   # multi_handoff @ 0, 8000, 16000
 #
 # Several phases run one after another:  run_load_gpu.sh l2 l3
 # --shutdown stops the vLLM container when the script exits -- after the last
@@ -59,7 +61,7 @@ cd "$(dirname "$0")/.."
 CONFIG="${CONFIG:-configs/vllm_load.yaml}"
 PREFIX_TAG="${PREFIX_TAG:-}"
 
-usage() { sed -n '2,41p' "$0"; exit 2; }
+usage() { sed -n '2,43p' "$0"; exit 2; }
 [ ${#PHASES[@]} -gt 0 ] || usage
 
 # phase -> ARMS LEVELS EXTRA PREFIX; validated up front so a typo in the last
@@ -77,6 +79,9 @@ phase_spec() {
     smoke)        ARMS="single multi_homogeneous single_compact"; LEVELS="8000"
                   EXTRA="--tasks 2"; PREFIX=smoke_load_ ;;
     smoke-fanout) ARMS="multi_fanout";                            LEVELS="8000"
+                  EXTRA="--tasks 2"; PREFIX=smoke_load_ ;;
+    handoff-all)  ARMS="multi_handoff";                     LEVELS="0 8000 16000" ;;
+    smoke-handoff) ARMS="multi_handoff";                          LEVELS="8000"
                   EXTRA="--tasks 2"; PREFIX=smoke_load_ ;;
     *) return 1 ;;
   esac

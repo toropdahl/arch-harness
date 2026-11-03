@@ -25,6 +25,7 @@ ARCHITECTURES = (
     "single_compact",
     "multi_homogeneous",
     "multi_fanout",
+    "multi_handoff",
     "multi_orchestrator_writes",
     "multi_transaction_reads",
     "multi_transaction_verify",

@@ -228,6 +228,15 @@ class TauSession:
         )
         self.n_delegations_refused += 1
 
+    def log_handoff(self, source: str, target: str, note: str) -> None:
+        """Record control of the conversation passing between agents
+        (multi_handoff). Counted as a delegation so the same per-episode cap
+        stops two agents from passing the customer back and forth forever."""
+        self.n_delegations += 1
+        self.trajectory.append(
+            {"role": "handoff", "from": source, "to": target, "note": note}
+        )
+
     def log_delegation_end(self, role: str, report: str) -> None:
         """Record the text report the worker handed back to the supervisor."""
         self.trajectory.append(

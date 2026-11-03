@@ -49,10 +49,10 @@ def get_solver(framework: str, architecture: str) -> SolveFn:
     # the runs that need it
     if framework == "langgraph":
         from . import (langgraph_single, langgraph_multi,  # noqa: F401
-                       langgraph_stateful)  # noqa: F401
+                       langgraph_stateful, langgraph_handoff)  # noqa: F401
     elif framework == "openai_sdk":
         from . import (openai_sdk_single, openai_sdk_multi,  # noqa: F401
-                       openai_sdk_stateful)  # noqa: F401
+                       openai_sdk_stateful, openai_sdk_handoff)  # noqa: F401
     try:
         return _REGISTRY[(framework, architecture)]
     except KeyError:

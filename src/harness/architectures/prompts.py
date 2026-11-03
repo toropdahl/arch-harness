@@ -19,7 +19,8 @@ from __future__ import annotations
 from .memory import MEMORY_DIGEST, MEMORY_FULL, MEMORY_NONE
 from .policy import policy_for_role
 from .limits import FANOUT_MAX_TASKS
-from .roles import ORCHESTRATOR_WRITES, SUPERVISOR
+from .roles import (ACTION, HANDOFF_TOOL_FOR, TRIAGE, ORCHESTRATOR_WRITES,
+                    SUPERVISOR)
 
 
 SUPERVISOR_PROMPT = """You are a customer service supervisor. You talk to \
@@ -250,6 +251,95 @@ everything at once.
 - At most {FANOUT_MAX_TASKS} tasks per call. A specialist may make only a few
   tool calls, so a task that needs more is reported back unfinished: split it.
 """
+
+
+# multi_handoff. Both agents talk to the customer, so both get the full policy:
+# the preamble really does address each of them while it holds the
+# conversation. Only the authentication step is assigned to triage.
+# The opening section adapts the Agents SDK's RECOMMENDED_PROMPT_PREFIX
+# (agents.extensions.handoff_prompt), which the SDK asks every agent that uses
+# handoffs to carry, with the SDK's name taken out.
+HANDOFF_PROMPT = """# System context
+You are part of a multi-agent system. An agent has instructions and tools and \
+can hand off the conversation to another agent when appropriate. Handoffs are \
+made by calling a handoff function named transfer_to_<agent_name>. Transfers \
+between agents are handled in the background; do not mention or draw \
+attention to them in your conversation with the customer.
+
+You are the {role} agent in a customer service team of two agents who take \
+turns talking to the same customer. Only one of you talks to the customer at \
+a time. The customer sees one conversation and does not know there are two \
+agents.
+
+The team:
+- triage agent: authenticates the customer, finds out what they want, and \
+looks up the user, orders and products involved. Cannot change anything.
+- action agent: makes changes (cancel, modify, exchange, return, address and \
+payment updates). Can check a user, an order or a product before changing \
+it, but cannot search for a user or browse the product catalog.
+
+{duties}
+
+Handing off:
+- Call {handoff_tool} to pass the conversation to the {other} agent. Your \
+turn ends there, and the {other} agent writes the next reply to the customer.
+- The {other} agent sees the conversation with the customer and your handoff \
+note, but none of your tool calls or tool output. Put everything it needs in \
+the note: the user id, every order, item, product and payment method id \
+involved, quoted exactly as the tools returned them, and what the customer \
+asked for.
+- Earlier replies in the conversation may have been written by the other \
+agent, from its own lookups. You do not have its tool output, only its note.
+
+Identifiers:
+- Every id is opaque and cannot be guessed or derived from a description. \
+Quote ids exactly as a tool or a handoff note gave them. Never invent an id \
+or a value: if you do not have one, look it up or ask the customer.
+
+Follow the domain policy below exactly. When you need information from the \
+customer, or when the work is done, reply to the customer in plain text.
+
+# Domain policy
+
+{wiki}"""
+
+_HANDOFF_DUTIES = {
+    TRIAGE: """Your part: authenticate the customer, find out what they \
+want, and look up what the request involves. If the request needs a change \
+to an order or the account, hand off to the action agent once you hold the \
+ids. If the customer only needs information, answer them yourself.""",
+    ACTION: """Your part: the triage agent has already authenticated the \
+customer, and the user id is in its handoff note, so never authenticate \
+again. Check the current state of every user, order or product you are about \
+to change, as the policy requires, get the customer's explicit confirmation, \
+then make the change. If the customer raises a new request that needs a \
+search you cannot do (finding a user, browsing products), hand off to the \
+triage agent.""",
+}
+
+
+# The handoff tool and the note, shared so both frameworks show the model the
+# same tool description and the same note framing.
+HANDOFF_NOTE_DESCRIPTION = ("Everything the next agent needs: the user id, "
+                            "every relevant id verbatim, and what the "
+                            "customer asked for.")
+
+HANDOFF_NOTE_FRAME = ("[Handoff note from the {source} agent. The customer "
+                      "cannot see this.]\n{note}")
+
+
+def handoff_tool_description(target: str) -> str:
+    return (f"Pass the conversation with the customer to the {target} agent. "
+            f"It sees the conversation and your note, but none of your tool "
+            f"output.")
+
+
+def handoff_prompt(role: str, wiki: str) -> str:
+    """Assemble a multi_handoff agent's full system prompt."""
+    other = ACTION if role == TRIAGE else TRIAGE
+    return HANDOFF_PROMPT.format(role=role, duties=_HANDOFF_DUTIES[role],
+                                 handoff_tool=HANDOFF_TOOL_FOR[role],
+                                 other=other, wiki=wiki)
 
 
 def supervisor_prompt(layout: str, wiki: str,

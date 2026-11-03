@@ -329,7 +329,8 @@ def _summarize(results: list[dict]) -> dict:
     }
 
 
-LEADER_ROLES = ("agent", "supervisor")   # whoever talks to the customer
+LEADER_ROLES = ("agent", "supervisor",   # whoever talks to the customer;
+                "triage", "action")     # multi_handoff: both, in turn
 
 
 def _context_stats(results: list[dict]) -> dict:

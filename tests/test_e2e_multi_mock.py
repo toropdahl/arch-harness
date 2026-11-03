@@ -25,6 +25,7 @@ Run:  python tests/test_e2e_multi_mock.py
       python tests/test_e2e_multi_mock.py --framework langgraph
       python tests/test_e2e_multi_mock.py --layout orchestrator_writes
       python tests/test_e2e_multi_mock.py --fanout     # multi_fanout (langgraph)
+      python tests/test_e2e_multi_mock.py --handoff    # multi_handoff (langgraph)
 """
 
 from __future__ import annotations
@@ -286,6 +287,92 @@ def check_fanout(task_index: int) -> bool:
     return True
 
 
+def check_handoff(task_index: int) -> bool:
+    """multi_handoff: triage does the reads and hands off, action does the
+    writes and replies to the customer.
+
+    Beyond the strict checks in check(): the action agent's first request must
+    carry only the customer transcript and the handoff note -- none of
+    triage's tool calls or output, which is the whole point of the arm.
+    """
+    from harness.architectures import get_solver
+    from harness.architectures.roles import ACTION, TRIAGE
+    from harness.config import ModelSpec, RunConfig
+    from harness.runner import _run_episode
+
+    print(f"=== langgraph / multi_handoff / task {task_index}")
+    reads, writes = ground_truth_actions(task_index)
+    scripts = {
+        TRIAGE: [tool_call_response(a.name, a.kwargs) for a in reads]
+                + [tool_call_response("transfer_to_action_agent",
+                                      {"note": "Exchange; ids in tool output."})],
+        ACTION: [tool_call_response(a.name, a.kwargs) for a in writes]
+                + [text_response("Your exchange has been processed. "
+                                 "Anything else?")],
+    }
+
+    def role_of(body: dict) -> str:
+        names = {(t.get("function") or {}).get("name")
+                 for t in body.get("tools") or []}
+        return TRIAGE if "transfer_to_action_agent" in names else ACTION
+
+    server = MockOpenAIServer(AGENT_MODEL, [], OPENING, role_scripts=scripts,
+                              role_of=role_of).start()
+    saved = {k: os.environ.get(k) for k in ("OPENAI_API_BASE", "OPENAI_API_KEY")}
+    os.environ["OPENAI_API_BASE"] = server.base_url
+    os.environ["OPENAI_API_KEY"] = "mock"
+    try:
+        cfg = RunConfig(
+            run_name="e2e_multi_langgraph_handoff", framework="langgraph",
+            architecture="multi_handoff", env="retail",
+            task_indices=[task_index], max_turns=10,
+            models={"agent": ModelSpec(name=AGENT_MODEL,
+                                       base_url=server.base_url,
+                                       api_key_env="MOCK_KEY")},
+            pricing={AGENT_MODEL: {"input": 1.0, "output": 2.0}},
+        )
+        rec = _run_episode(cfg, get_solver("langgraph", "multi_handoff"),
+                           task_index, trial=0)
+    finally:
+        server.stop()
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+    roles = {c["role"] for c in rec["calls"]}
+    print(f"    reward={rec['reward']}  terminated_by={rec['terminated_by']}  "
+          f"handoffs={rec['n_delegations']}  tool_calls={rec['n_tool_calls']}")
+    print(f"    messages per request: {server.msgs_seen}")
+    failures = []
+    if rec["error"]:
+        failures.append("solver raised:\n" + rec["error"])
+    if rec["reward"] != 1.0:
+        failures.append(f"reward {rec['reward']} != 1.0")
+    if rec["n_delegations"] != 1:
+        failures.append(f"n_delegations {rec['n_delegations']} != 1 handoff")
+    if roles != {TRIAGE, ACTION}:
+        failures.append(f"metered roles {sorted(roles)} != triage, action")
+    if server.overruns:
+        failures.append(f"roles overran their script: {server.overruns}")
+    # system prompt + customer opening + handoff note, nothing of triage's
+    first_action = (server.msgs_seen.get(ACTION) or [None])[0]
+    if first_action != 3:
+        failures.append(f"action agent started with {first_action} messages, "
+                        f"expected 3: it inherited triage's tool history")
+    handoffs = [s for s in rec["trajectory"] if s["role"] == "handoff"]
+    if [(h["from"], h["to"]) for h in handoffs] != [(TRIAGE, ACTION)]:
+        failures.append(f"handoff log wrong: {handoffs}")
+    if failures:
+        print("    FAIL")
+        for f in failures:
+            print("      - " + f.replace("\n", "\n        "))
+        return False
+    print("    PASS")
+    return True
+
+
 def check(framework: str, layout: str, task_index: int,
           memory: str = MEMORY_NONE) -> bool:
     print(f"=== {framework} / {layout} / memory={memory} / task {task_index}")
@@ -366,9 +453,13 @@ def main() -> None:
     ap.add_argument("--task", type=int, default=TASK_INDEX)
     ap.add_argument("--fanout", action="store_true",
                     help="test multi_fanout only (langgraph)")
+    ap.add_argument("--handoff", action="store_true",
+                    help="test multi_handoff only (langgraph)")
     args = ap.parse_args()
     if args.fanout:
         sys.exit(0 if check_fanout(args.task) else 1)
+    if args.handoff:
+        sys.exit(0 if check_handoff(args.task) else 1)
 
     frameworks = (("openai_sdk", "langgraph") if args.framework == "both"
                   else (args.framework,))

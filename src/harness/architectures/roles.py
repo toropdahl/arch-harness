@@ -218,6 +218,35 @@ WORKERS_FOR_LAYOUT = {
 }
 
 
+# multi_handoff roles. No supervisor: both agents talk to the customer, one at
+# a time, and pass the conversation between them. The split is by phase of the
+# request rather than by read/write:
+#   triage  authenticates, finds out what the customer wants, and does the
+#           discovery reads (find a user, browse orders and the catalog)
+#   action  makes the change, after checking the state of exactly the entities
+#           it touches (VERIFY_TOOLS), as transaction_verify does
+TRIAGE = "triage"
+ACTION = "action"
+
+# named transfer_to_<agent>, the Agents SDK's default handoff tool name
+HANDOFF_TOOL_FOR = {TRIAGE: "transfer_to_action_agent",
+                    ACTION: "transfer_to_triage_agent"}
+
+
+def tools_for_handoff_role(groups: dict[str, list[dict]],
+                           role: str) -> list[dict]:
+    """The domain tools one multi_handoff agent may call. Both may escalate,
+    since both talk to the customer."""
+    base = groups[ORCHESTRATOR] + groups[SHARED]
+    if role == TRIAGE:
+        return groups[LOOKUP] + base
+    if role == ACTION:
+        verify = [t for t in groups[LOOKUP]
+                  if t["function"]["name"] in VERIFY_TOOLS]
+        return groups[TRANSACTION] + verify + base
+    raise ValueError(f"unknown handoff role: {role!r}")
+
+
 def delegation_tools_for_layout(layout: str) -> list[dict]:
     """Only advertise a delegation tool for a worker that actually exists."""
     workers = WORKERS_FOR_LAYOUT[layout]
