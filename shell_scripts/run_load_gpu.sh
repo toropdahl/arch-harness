@@ -53,7 +53,11 @@ for a in "$@"; do
   esac
 done
 cd "$(dirname "$0")/.."
-CONFIG=configs/vllm_load.yaml
+# Another model: CONFIG=configs/vllm_small.yaml PREFIX_TAG=small_
+# VLLM_CONTAINER=vllm-35b. PREFIX_TAG keeps its results out of the 397B
+# dirs -- without it --resume would skip tasks the 397B already ran.
+CONFIG="${CONFIG:-configs/vllm_load.yaml}"
+PREFIX_TAG="${PREFIX_TAG:-}"
 
 usage() { sed -n '2,41p' "$0"; exit 2; }
 [ ${#PHASES[@]} -gt 0 ] || usage
@@ -137,7 +141,8 @@ EOF
 mkdir -p logs
 for phase in "${PHASES[@]}"; do
   phase_spec "$phase"
-  LOG="logs/gpu_load_${phase}_$(date +%Y%m%dT%H%M%S).log"
+  PREFIX="${PREFIX_TAG}${PREFIX}"
+  LOG="logs/gpu_load_${PREFIX_TAG}${phase}_$(date +%Y%m%dT%H%M%S).log"
   echo "phase=$phase arms=[$ARMS] levels=[$LEVELS] prefix=$PREFIX -> $LOG"
 
   RUN=(python3 scripts/sweep.py "$CONFIG" --arms $ARMS --pad-tokens $LEVELS
