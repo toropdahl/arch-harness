@@ -73,12 +73,15 @@ class MockOpenAIServer:
     def __init__(self, agent_model: str, agent_script: list[dict],
                  user_opening: str, port: int = 0,
                  role_scripts: dict[str, list[dict]] | None = None,
-                 role_of=None):
+                 role_of=None, user_replies: list[str] | None = None):
         self.agent_model = agent_model
         self.agent_script = list(agent_script)
         self.user_opening = user_opening
         self.role_scripts = {k: list(v) for k, v in (role_scripts or {}).items()}
         self.role_of = role_of
+        # what the simulated user says after its opening, one per agent
+        # reply, before it sends ###STOP###
+        self.user_replies = list(user_replies or [])
         self.served: dict[str, int] = {}
         self.overruns: dict[str, int] = {}
         # messages carried by each request, per role: lets a test verify that
@@ -156,6 +159,8 @@ class MockOpenAIServer:
             agent_msgs = sum(1 for m in messages if m.get("role") == "user")
             if agent_msgs <= 1:
                 step = text_response(self.user_opening)
+            elif agent_msgs - 2 < len(self.user_replies):
+                step = text_response(self.user_replies[agent_msgs - 2])
             else:
                 step = text_response("###STOP###")
         return self._wrap(model, step)

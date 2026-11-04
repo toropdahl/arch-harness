@@ -45,11 +45,14 @@ from .prompts import (HANDOFF_NOTE_DESCRIPTION, HANDOFF_NOTE_FRAME,
 from .roles import (ACTION, HANDOFF_TOOL_FOR, TRIAGE, partition_tools,
                     tools_for_handoff_role)
 
+
 class Handoff:
-    """A handoff requested during the current agent run, if any."""
+    """A handoff requested during the current agent run, if any, and whether
+    one has already happened since the customer last spoke."""
 
     def __init__(self):
         self.pending: tuple[str, str, str] | None = None   # (from, to, note)
+        self.used_this_turn = False
 
 
 def _make_handoff_tool(role: str, session: TauSession,
@@ -68,6 +71,14 @@ def _make_handoff_tool(role: str, session: TauSession,
                     f"{session.max_delegations} handoffs. No further handoff "
                     f"is possible. Help the customer yourself, or escalate to "
                     f"a human agent.")
+        if handoff.used_this_turn:
+            # see ONE_HANDOFF_PER_TURN in prompts.py
+            session.log_delegation_refused(target)
+            return (f"Error: the conversation was handed to you after the "
+                    f"customer's last message, so it cannot be handed on "
+                    f"until the customer has replied. Reply to the customer "
+                    f"yourself: explain any problem, or ask for what you "
+                    f"need.")
         handoff.pending = (role, target, str(kwargs.get("note", "")))
         return f"Handed off to the {target} agent."
 
@@ -144,16 +155,18 @@ def solve(session: TauSession, cfg: RunConfig,
         if handoff.pending is not None:
             source, active, note = handoff.pending
             handoff.pending = None
+            handoff.used_this_turn = True
             session.log_handoff(source, active, note)
             messages = transcript + [HumanMessage(
                 content=HANDOFF_NOTE_FRAME.format(source=source, note=note))]
             continue
         if isinstance(messages[-1], ToolMessage) and not session.time_exhausted:
-            # a refused handoff (cap reached) also ends the run, being
-            # return_direct; let the same agent read the refusal and go on
+            # a refused handoff also ends the run, being return_direct; let
+            # the same agent read the refusal and go on
             continue
         reply = final_text(messages)
         user_reply, done = session.respond(reply)
+        handoff.used_this_turn = False
         transcript.append(AIMessage(content=reply))
         if not done:
             transcript.append(HumanMessage(content=user_reply))

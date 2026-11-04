@@ -290,6 +290,10 @@ involved, quoted exactly as the tools returned them, and what the customer \
 asked for.
 - Earlier replies in the conversation may have been written by the other \
 agent, from its own lookups. You do not have its tool output, only its note.
+- The conversation can be handed off only once per customer message. If it \
+was handed to you, you must reply to the customer before it can be handed on \
+again. If an action fails, tell the customer what went wrong rather than \
+handing back.
 
 Identifiers:
 - Every id is opaque and cannot be guessed or derived from a description. \
@@ -317,6 +321,12 @@ search you cannot do (finding a user, browsing products), hand off to the \
 triage agent.""",
 }
 
+
+# ONE_HANDOFF_PER_TURN: at most one handoff between two customer messages.
+# Without it, two memoryless agents can bounce a failing request forever: in
+# the first dev runs the action agent's write failed, it handed back, triage
+# saw the same conversation and handed straight back, and the write was
+# retried until the cap of 20 (2/20 SDK episodes; LangGraph twice in one).
 
 # The handoff tool and the note, shared so both frameworks show the model the
 # same tool description and the same note framing.
