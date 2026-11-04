@@ -92,23 +92,25 @@ def fig_success(runs, level, out: Path) -> None:
 
 def fig_paired(runs, level, out: Path) -> None:
     rows = [(h, o) for h in HANDOFFS if h in runs for o in OTHERS if o in runs]
-    s = Svg(760, 110 + 30 * len(rows) + 14 * (len(HANDOFFS) - 1),
+    s = Svg(760, 110 + 30 * len(rows) + 34 * len(HANDOFFS),
             "Tasks solved by only one side",
             f"Handoff vs each trial-1 arm on the same tasks, padding {level}. "
             "Exact McNemar p.")
-    C, half, T = 420, 210, 80
+    C, half, T = 400, 210, 80
     unit = half / 30
     s.text(C - 8, T - 12, "← only the other arm", size=11, anchor="end")
     s.text(C + 8, T - 12, "only handoff →", size=11)
     y = T
     for j, (h, o) in enumerate(rows):
-        if j and rows[j - 1][0] != h:
-            y += 14
+        if not j or rows[j - 1][0] != h:
+            y += 14 if j else 0
+            s.text(24, y + 14, ARMS[h][0], size=12, fill=INK, weight="600")
+            y += 22
         a, b = runs[h]["solved"], runs[o]["solved"]
         only_h = sum(a[t] and not b[t] for t in a)
         only_o = sum(b[t] and not a[t] for t in a)
         p = mcnemar_exact(only_h, only_o)
-        s.text(C - half - 12, y + 14, f"{ARMS[h][0]} vs {ARMS[o][0]}", size=11.5,
+        s.text(C - half + 30, y + 16, f"vs {ARMS[o][0]}", size=11.5,
                fill=INK, anchor="end")
         s.bar(C - only_o * unit - 1, y + 4, only_o * unit, 16, ARMS[o][1],
               tip=f"only {ARMS[o][0]}: {only_o}")
@@ -132,7 +134,7 @@ def fig_tokens(runs, level, out: Path) -> None:
             "context; completion tokens are generated text.")
     T = 72
     for p, (key, title, L, W, top) in enumerate([
-            ("prompt", "prompt tokens (thousands)", 190, 260, 140),
+            ("prompt", "prompt tokens (thousands)", 190, 260, 150),
             ("completion", "completion tokens (thousands)", 500, 230, 25)]):
         x = lambda v: L + v / top * W
         for v in range(0, top + 1, top // 5 if top >= 50 else 5):
