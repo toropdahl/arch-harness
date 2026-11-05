@@ -19,6 +19,7 @@ An episode looks like:
 from __future__ import annotations
 
 import json
+import threading
 import time
 from dataclasses import dataclass, field
 from typing import Any
@@ -59,6 +60,17 @@ class TauSession:
         self.max_episode_seconds = max_episode_seconds
         self._started = time.monotonic()
         self.n_turns = 0
+        # env.step is the one serialization point this harness must protect.
+        # LangGraph's tool node runs a turn's parallel tool calls in THREADS,
+        # so without this lock several threads can be inside env.step at once,
+        # and `self.n_tool_calls += 1` (a load-add-store, not an atomic op) can
+        # lose updates while interleaved env.step calls mutate the tau-bench
+        # database -- which is what the reward is computed from.
+        #
+        # RLock, not Lock: a terminal tool inside call_tool reaches
+        # _capture_info, and keeping the whole family reentrant means a future
+        # caller cannot deadlock itself by nesting two guarded methods.
+        self._lock = threading.RLock()
         self.n_tool_calls = 0
         self.n_delegations = 0
         self.n_delegations_refused = 0
@@ -103,6 +115,10 @@ class TauSession:
         return self.env.wiki
 
     def call_tool(self, name: str, kwargs: dict[str, Any]) -> str:
+        with self._lock:
+            return self._call_tool(name, kwargs)
+
+    def _call_tool(self, name: str, kwargs: dict[str, Any]) -> str:
         if self.done:
             return "Error: episode already finished."
         if self.time_exhausted:
@@ -198,6 +214,10 @@ class TauSession:
                 or self.time_exhausted)
 
     def log_delegation_start(self, role: str, instruction: str) -> None:
+        with self._lock:
+            return self._log_delegation_start(role, instruction)
+
+    def _log_delegation_start(self, role: str, instruction: str) -> None:
         """Record a supervisor -> worker hand-off. Appended before the worker
         runs, so the worker's tool calls appear nested between this entry and
         the matching end entry."""
@@ -208,6 +228,10 @@ class TauSession:
         )
 
     def log_memory_injection(self, role: str, text: str) -> None:
+        with self._lock:
+            return self._log_memory_injection(role, text)
+
+    def _log_memory_injection(self, role: str, text: str) -> None:
         """Record extra context handed to a worker (e.g. the attempt ledger).
 
         The injected text is deliberately not stored in the worker's history --
@@ -221,6 +245,10 @@ class TauSession:
         )
 
     def log_delegation_refused(self, role: str) -> None:
+        with self._lock:
+            return self._log_delegation_refused(role)
+
+    def _log_delegation_refused(self, role: str) -> None:
         """Record a delegation that was refused by the cap rather than run."""
         self.trajectory.append(
             {"role": "delegation_refused", "worker": role,
@@ -229,6 +257,10 @@ class TauSession:
         self.n_delegations_refused += 1
 
     def log_handoff(self, source: str, target: str, note: str) -> None:
+        with self._lock:
+            return self._log_handoff(source, target, note)
+
+    def _log_handoff(self, source: str, target: str, note: str) -> None:
         """Record control of the conversation passing between agents
         (multi_handoff). Counted as a delegation so the same per-episode cap
         stops two agents from passing the customer back and forth forever."""
@@ -238,12 +270,20 @@ class TauSession:
         )
 
     def log_delegation_end(self, role: str, report: str) -> None:
+        with self._lock:
+            return self._log_delegation_end(role, report)
+
+    def _log_delegation_end(self, role: str, report: str) -> None:
         """Record the text report the worker handed back to the supervisor."""
         self.trajectory.append(
             {"role": "delegation_end", "worker": role, "report": report}
         )
 
     def respond(self, content: str) -> tuple[str, bool]:
+        with self._lock:
+            return self._respond_guarded(content)
+
+    def _respond_guarded(self, content: str) -> tuple[str, bool]:
         """Send a message to the simulated user. Returns (user_reply, done)."""
         if self.time_exhausted and not self.done:
             self.done = True
