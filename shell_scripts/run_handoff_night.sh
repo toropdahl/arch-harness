@@ -1,13 +1,18 @@
 #!/usr/bin/env bash
-# One night of handoff runs on qwen3.5-35b-a3b (notes/2026-11-04-handoff-arm.md):
-#   1. trials 2 and 3 at padding 0, single + multi_handoff (LangGraph), ~2.5 h
-#      on 4 GPUs -- first, so they can be analysed while the rest runs
-#   2. multi_handoff at padding 8000, trial 1, ~1.2 h
+# One night of runs on qwen3.5-35b-a3b with the 4-GPU vLLM container. Plans:
+#   handoff (default; notes/2026-11-04-handoff-arm.md)
+#     1. trials 2 and 3 at padding 0, single + multi_handoff, ~2.5 h --
+#        first, so they can be analysed while the rest runs
+#     2. multi_handoff at padding 8000, trial 1, ~1.2 h
+#   l3 (notes/2026-11-03-small-model-preregistration.md, S3/S4)
+#     1. single at 16000, trial 1 -- the primary test, so it runs first
+#     2. multi_homogeneous at 16000, trial 1 (resumes where it stopped)
+#     3. multi_handoff at 16000, trial 1 (exploratory), if time is left
 #
 # Usage, inside tmux:
 #   tmux new -s night
-#   bash shell_scripts/run_handoff_night.sh            # stops at 09:50
-#   bash shell_scripts/run_handoff_night.sh --until=08:00
+#   bash shell_scripts/run_handoff_night.sh            # handoff plan, stops at 09:50
+#   bash shell_scripts/run_handoff_night.sh --plan=l3 --until=08:00
 #   detach: Ctrl-b d    reattach: tmux attach -t night
 #
 # Starts the vLLM container, waits until it serves the model, and stops it
@@ -23,10 +28,12 @@ VLLM_CONTAINER="${VLLM_CONTAINER:-vllm-35b-4gpu}"
 CONFIG=configs/vllm_small.yaml
 MODEL=qwen3.5-35b-a3b
 UNTIL=09:50
+PLAN=handoff
 for a in "$@"; do
   case "$a" in
     --until=*) UNTIL="${a#--until=}" ;;
-    *) sed -n '2,19p' "$0"; exit 2 ;;
+    --plan=*) PLAN="${a#--plan=}" ;;
+    *) sed -n '2,25p' "$0"; exit 2 ;;
   esac
 done
 cd "$(dirname "$0")/.."
@@ -67,11 +74,19 @@ LOG="logs/handoff_night_$(date +%Y%m%dT%H%M%S).log"
 echo "log: $LOG"
 
 # each step: name, then the sweep arguments
-steps=(
-  "t2 pad0|--arms single multi_handoff --pad-tokens 0 --name-prefix small_t2_load_"
-  "t3 pad0|--arms single multi_handoff --pad-tokens 0 --name-prefix small_t3_load_"
-  "t1 pad8000|--arms multi_handoff --pad-tokens 8000 --name-prefix small_load_"
-)
+case "$PLAN" in
+  handoff) steps=(
+    "t2 pad0|--arms single multi_handoff --pad-tokens 0 --name-prefix small_t2_load_"
+    "t3 pad0|--arms single multi_handoff --pad-tokens 0 --name-prefix small_t3_load_"
+    "t1 pad8000|--arms multi_handoff --pad-tokens 8000 --name-prefix small_load_"
+  ) ;;
+  l3) steps=(
+    "single pad16000|--arms single --pad-tokens 16000 --name-prefix small_load_"
+    "multi pad16000|--arms multi_homogeneous --pad-tokens 16000 --name-prefix small_load_"
+    "handoff pad16000|--arms multi_handoff --pad-tokens 16000 --name-prefix small_load_"
+  ) ;;
+  *) echo "unknown plan: $PLAN (handoff | l3)"; exit 2 ;;
+esac
 for step in "${steps[@]}"; do
   name="${step%%|*}"; args="${step#*|}"
   left=$(( DEADLINE - $(date +%s) ))
