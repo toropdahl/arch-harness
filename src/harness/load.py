@@ -20,6 +20,10 @@ Padding is a related_products list of full product records from the retail
 catalog, excluding any product the observation already mentions. That is
 realistic e-commerce payload in the domain's own schema, but it carries real
 product and item ids, so part of the load is interference, not just length.
+
+Airline (pad_source "flights") is the same construction in its own schema: a
+related_flights list of full flight records (route, schedule, and status and
+prices per date), excluding any flight the observation already mentions.
 """
 
 from __future__ import annotations
@@ -33,6 +37,14 @@ from .config import ContextLoad
 
 CHARS_PER_TOKEN = 4          # rough, tokenizer-agnostic; calibrated in the pilot
 PAD_KEY = "related_products"
+FLIGHT_PAD_KEY = "related_flights"
+
+# pad_source -> (key the padding goes under, the record field trimmed to hit a
+# small target, metadata key listing the padded record ids)
+PAD_SOURCES = {
+    "catalog": (PAD_KEY, "variants", "pad_product_ids"),
+    "flights": (FLIGHT_PAD_KEY, "dates", "pad_flight_numbers"),
+}
 
 
 def catalog_records(env_data: dict) -> list[tuple[str, dict]]:
@@ -47,6 +59,22 @@ def catalog_records(env_data: dict) -> list[tuple[str, dict]]:
                          "retail domain has one")
     return [(pid, json.loads(json.dumps(products[pid])))
             for pid in sorted(products)]
+
+
+def flight_records(env_data: dict) -> list[tuple[str, dict]]:
+    """(flight_number, record) for every flight, in a fixed order; the airline
+    counterpart of catalog_records."""
+    flights = env_data.get("flights")
+    if not flights:
+        raise ValueError("pad_source 'flights' needs the airline flight table")
+    return [(fid, json.loads(json.dumps(flights[fid])))
+            for fid in sorted(flights)]
+
+
+def pad_records(env_data: dict, pad_source: str) -> list[tuple[str, dict]]:
+    """The records padding is drawn from, for the configured source."""
+    return (flight_records(env_data) if pad_source == "flights"
+            else catalog_records(env_data))
 
 
 def _seed(task_index: int, name: str, kwargs: dict, pad_tokens: int) -> int:
@@ -74,7 +102,8 @@ def pad_observation(observation: str, name: str, kwargs: dict[str, Any],
         parsed = json.loads(observation)
     except (TypeError, ValueError):
         return observation, None
-    if not isinstance(parsed, dict) or PAD_KEY in parsed:
+    pad_key, trim_field, ids_key = PAD_SOURCES[load.pad_source]
+    if not isinstance(parsed, dict) or pad_key in parsed:
         return observation, None
 
     target = load.pad_tokens * CHARS_PER_TOKEN
@@ -95,17 +124,18 @@ def pad_observation(observation: str, name: str, kwargs: dict[str, Any],
         if _size(chosen) >= target:
             break
         chosen.append(json.loads(json.dumps(rec)))
-    # whole products are ~2k chars each, too coarse for small targets: trim the
-    # last one's variants until the padding, key included, is within 5% of the
-    # target
-    overhead = len(f', "{PAD_KEY}": ')
+    # whole products are ~2k chars each (flights ~4.7k), too coarse for small
+    # targets: trim the last one's variants (a flight's dates) until the
+    # padding, key included, is within 5% of the target
+    overhead = len(f', "{pad_key}": ')
     if chosen:
         last = chosen[-1]
-        variants = last.get("variants") or {}
+        variants = last.get(trim_field) or {}
         while _size(chosen) + overhead > target * 1.05 and len(variants) > 1:
             variants.pop(next(reversed(variants)))
 
-    parsed[PAD_KEY] = chosen
+    parsed[pad_key] = chosen
     padded = json.dumps(parsed)
+    id_field = "flight_number" if load.pad_source == "flights" else "product_id"
     return padded, {"pad_chars": len(padded) - len(observation),
-                    "pad_product_ids": [r.get("product_id") for r in chosen]}
+                    ids_key: [r.get(id_field) for r in chosen]}

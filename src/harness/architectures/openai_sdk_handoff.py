@@ -26,7 +26,12 @@ the customer, and LangGraph's transcript does not contain it either.
 Two framework differences:
 - Where LangGraph answers a handoff with a refusal (the cap, or a second
   handoff before the customer has replied), the SDK disables the handoff tool
-  (is_enabled), since an SDK handoff cannot decline once invoked.
+  (is_enabled), since an SDK handoff cannot decline once invoked. The model
+  calls the hidden tool now and then regardless (its prompt names it), and
+  that call gets LangGraph's refusal text as its result
+  (RunConfig.tool_not_found_behavior, _tool_not_found below). Until 7 Nov
+  2026 the SDK raised ModelBehaviorError there and the episode crashed: 3 of
+  345 GPU-simulator episodes, each a handoff back right after a handoff.
 - max_turns bounds one Runner.run, which may span both agents; LangGraph gives
   each agent's invoke its own limit. The budget (sdk_max_turns) is the same
   per customer turn.
@@ -46,7 +51,9 @@ from ..config import RunConfig
 from ..metrics import ServingMeter
 from ..tau_adapter import TauSession
 from .prompts import (HANDOFF_NOTE_DESCRIPTION, HANDOFF_NOTE_FRAME,
-                      handoff_prompt, handoff_tool_description)
+                      HANDOFF_REFUSED_CAP, HANDOFF_REFUSED_TURN,
+                      HANDOFF_REFUSED_TURN_NOTE, handoff_prompt,
+                      handoff_tool_description)
 from .roles import (ACTION, HANDOFF_TOOL_FOR, TRIAGE, partition_tools,
                     tools_for_handoff_role)
 
@@ -67,6 +74,7 @@ def _make_handoff(source: str, target_agent: Agent, target: str,
     def _on_handoff(ctx, data: HandoffNote) -> None:
         note[:] = [data.note]
         turn["handed_off"] = True
+        turn["active"] = target
         session.log_handoff(source, target, data.note)
 
     def _filter(data):
@@ -85,7 +93,8 @@ def _make_handoff(source: str, target_agent: Agent, target: str,
         on_handoff=_on_handoff,
         input_filter=_filter,
         # ONE_HANDOFF_PER_TURN (prompts.py): no handoff again before the
-        # customer has replied
+        # customer has replied. Hidden, not refused: a call to the hidden
+        # tool is answered by _tool_not_found in _solve_async
         is_enabled=lambda ctx, agent: not (session.delegations_exhausted
                                            or turn["handed_off"]),
     )
@@ -99,12 +108,11 @@ def solve(session: TauSession, cfg: RunConfig,
 
 async def _solve_async(session: TauSession, cfg: RunConfig,
                        meters: dict[str, ServingMeter]) -> None:
-    run_config = SDKRunConfig(tracing_disabled=True)
     groups = partition_tools(session.tools_info)
     agents = {
         role: Agent(
             name=f"{role}_agent",
-            instructions=handoff_prompt(role, session.wiki),
+            instructions=handoff_prompt(role, session.wiki, session.domain),
             tools=_make_tools(session, tools_for_handoff_role(groups, role)),
             model=_make_model(cfg, role, meters),
             model_settings=_settings(cfg, role),
@@ -115,10 +123,47 @@ async def _solve_async(session: TauSession, cfg: RunConfig,
     # filters read it at handoff time, so it is mutated in place, never rebound.
     transcript: list[dict] = [
         {"role": "user", "content": session.initial_observation}]
-    turn = {"handed_off": False}   # since the customer last spoke
+    # handed_off: since the customer last spoke. active: the agent holding
+    # the conversation, kept here because the formatter below is given the
+    # tool name but not the agent.
+    turn = {"handed_off": False, "active": TRIAGE}
     for source, target in ((TRIAGE, ACTION), (ACTION, TRIAGE)):
         agents[source].handoffs = [_make_handoff(source, agents[target], target,
                                                  session, transcript, turn)]
+
+    # every tool an agent can be offered, in the order LangGraph's ToolNode
+    # lists them when the model calls a tool the agent does not have
+    tool_names = {role: [HANDOFF_TOOL_FOR[role]]
+                        + [t.name for t in agents[role].tools]
+                  for role in (TRIAGE, ACTION)}
+
+    def _tool_not_found(args):
+        """The tool result for a call to a tool the agent was not offered.
+
+        Its own handoff tool, hidden by is_enabled, gets the refusal that
+        LangGraph's handoff tool returns, logged the same way. Any other name
+        gets the message LangGraph's ToolNode returns. Either way the run
+        goes on; the SDK's default is to raise and lose the episode.
+        """
+        if args.kind != "tool_not_found":
+            return None
+        active = turn["active"]
+        if args.tool_name == HANDOFF_TOOL_FOR[active]:
+            target = ACTION if active == TRIAGE else TRIAGE
+            if session.delegations_exhausted:
+                session.log_delegation_refused(target)
+                return HANDOFF_REFUSED_CAP.format(
+                    max_delegations=session.max_delegations)
+            if turn["handed_off"]:
+                session.log_delegation_refused(target,
+                                               HANDOFF_REFUSED_TURN_NOTE)
+                return HANDOFF_REFUSED_TURN
+        return (f"Error: {args.tool_name} is not a valid tool, try one of "
+                f"[{', '.join(tool_names[active])}].")
+
+    run_config = SDKRunConfig(tracing_disabled=True,
+                              tool_not_found_behavior="return_error_to_model",
+                              tool_error_formatter=_tool_not_found)
 
     agent = agents[TRIAGE]
     conversation: list = list(transcript)

@@ -206,8 +206,15 @@ TRANSACTION_READS = "transaction_reads"  # yes -- transaction worker reads too
 TRANSACTION_VERIFY = "transaction_verify"
 
 # the reads a write-capable agent needs to check its own preconditions:
-# the state of the entities it is about to change, and arithmetic
-VERIFY_TOOLS = {"get_order_details", "get_user_details", "get_product_details"}
+# the state of the entities it is about to change, and arithmetic.
+# Airline's counterparts: the user and the reservation, and the two flight
+# searches -- airline has no get-flight tool, so availability and price of a
+# flight to book can only be checked by searching (as retail's
+# get_product_details lists a product's variants). list_all_airports is
+# browsing and stays with lookup/triage, like list_all_product_types.
+VERIFY_TOOLS = {"get_order_details", "get_user_details", "get_product_details",
+                "get_reservation_details", "search_direct_flight",
+                "search_onestop_flight"}
 
 
 WORKERS_FOR_LAYOUT = {
@@ -247,8 +254,31 @@ def tools_for_handoff_role(groups: dict[str, list[dict]],
     raise ValueError(f"unknown handoff role: {role!r}")
 
 
-def delegation_tools_for_layout(layout: str) -> list[dict]:
+# DELEGATION_TOOLS' descriptions in airline's terms; same names and schemas
+_AIRLINE_DELEGATION_DESCRIPTIONS = {
+    "call_lookup_agent": (
+        "Delegate a read-only task (look up users, reservations, flights, "
+        "airports) to the lookup specialist. It has no memory: include all "
+        "context in the instruction."),
+    "call_transaction_agent": (
+        "Delegate a state-changing task (book, cancel, change flights, "
+        "baggage or passengers, send a certificate) to the transaction "
+        "specialist. It cannot look anything up: provide every ID, flight, "
+        "passenger and payment detail."),
+}
+
+
+def delegation_tools_for_layout(layout: str,
+                                domain: str = "retail") -> list[dict]:
     """Only advertise a delegation tool for a worker that actually exists."""
     workers = WORKERS_FOR_LAYOUT[layout]
-    return [t for t in DELEGATION_TOOLS
-            if WORKER_FOR_DELEGATION_TOOL[t["function"]["name"]] in workers]
+    tools = [t for t in DELEGATION_TOOLS
+             if WORKER_FOR_DELEGATION_TOOL[t["function"]["name"]] in workers]
+    if domain == "retail":
+        return tools
+    out = []
+    for t in tools:
+        fn = dict(t["function"])
+        fn["description"] = _AIRLINE_DELEGATION_DESCRIPTIONS[fn["name"]]
+        out.append({**t, "function": fn})
+    return out

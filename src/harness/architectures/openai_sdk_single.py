@@ -31,6 +31,25 @@ SYSTEM_PROMPT = (
 )
 
 
+def make_metered_client(spec, meter: ServingMeter) -> AsyncOpenAI:
+    """AsyncOpenAI on the spec's endpoint with a metered HTTP client.
+
+    request_timeout is passed explicitly, as make_metered_llm does for
+    LangGraph. Without it the openai client inherits the metered httpx
+    client's 120 s timeout, and until 7 Nov 2026 every SDK arm did: a call
+    over 120 s was dropped and retried unseen (the meter records only the
+    answered attempt), while LangGraph waited up to request_timeout. That cut
+    off SDK runaway generations (2 of 639 SDK episodes, each waiting 2-13 min
+    on retries) and would also cut off legitimate long prefills at padding.
+    """
+    kwargs: dict = dict(base_url=spec.base_url, api_key=spec.api_key,
+                        http_client=meter.make_async_client(),
+                        max_retries=spec.max_retries)
+    if spec.request_timeout is not None:
+        kwargs["timeout"] = spec.request_timeout
+    return AsyncOpenAI(**kwargs)
+
+
 def _make_tools(session: TauSession,
                 tools_info: list[dict] | None = None) -> list[FunctionTool]:
     """Shims for the given tool schemas (default: all of the domain's).
@@ -66,13 +85,7 @@ def solve(session: TauSession, cfg: RunConfig,
 async def _solve_async(session: TauSession, cfg: RunConfig,
                        meters: dict[str, ServingMeter]) -> None:
     spec = cfg.models["agent"]
-    meter = meters["agent"]
-    client = AsyncOpenAI(
-        base_url=spec.base_url,
-        api_key=spec.api_key,
-        http_client=meter.make_async_client(),
-        max_retries=spec.max_retries,
-    )
+    client = make_metered_client(spec, meters["agent"])
     model = OpenAIChatCompletionsModel(model=spec.name, openai_client=client)
     agent = Agent(
         name="service_agent",

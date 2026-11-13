@@ -1,0 +1,77 @@
+# AIRLINE: the second tau-bench domain, on the SMALL model, user simulator on
+# the GPU. Same model, limits, concurrency and window as vllm_small.yaml.
+#
+# Airline has one split, test, with 50 tasks. Arms with airline prompts:
+# single, single_compact, multi_homogeneous, multi_handoff (scripts/run.py).
+# Padding defaults to flight records on get_user_details,
+# get_reservation_details and list_all_airports (config.CONTEXT_LOAD_DEFAULTS).
+# Run names get an airline_ prefix, so results never mix with retail:
+#   python3 scripts/sweep.py configs/vllm_small_airline.yaml \
+#     --arms single multi_homogeneous multi_handoff --pad-tokens 0 8000 \
+#     --name-prefix small_load_ --resume
+#
+# To use the gpt-4o simulator instead, replace the user block with the one in
+# vllm_small.yaml (needs OPENAI_API_KEY, ~$2.50 per 115 retail episodes).
+run_name: vllm_small_airline
+framework: langgraph
+architecture: single
+env: airline
+task_split: test
+num_trials: 1
+seed: 42
+max_turns: 30
+max_delegations: 20
+# backstop only (runner warns above 5% truncated). Doubled from vllm_test:
+# loaded single-agent calls prefill up to ~120k tokens at ~9 tok/s decode.
+# Raised 7200 -> 10800 for l3 (16000): at 8000 the slowest single episode took
+# 3270s and l3 roughly doubles prefill. No l2 episode came near either value
+# (0 truncated), so l2 is unaffected.
+max_episode_seconds: 10800
+concurrency: 8
+
+task_indices: [
+  0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
+  20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39,
+  40, 41, 42, 43, 44, 45, 46, 47, 48, 49
+]
+
+context_load:
+  pad_tokens: 0          # set per run with --pad-tokens
+
+models:
+  agent:
+    name: qwen3.5-35b-a3b
+    base_url: http://localhost:8000/v1   # container vllm-35b (stop the 397B container first)
+    api_key_env: VLLM_API_KEY      # unset is fine; falls back to "EMPTY"
+    temperature: 0.0
+    max_retries: 8
+    # Only has to beat a silent connection (default: 600s x 9 tries). Must
+    # exceed the slowest legitimate call: at L0 the slowest qwen call took 206s
+    # (decode ~9 tok/s per request at concurrency 8), and a 50-120k-token
+    # prompt is slower still. A timed-out call is retried, so err long.
+    request_timeout: 1800
+
+# User simulator on the GPU: the same vLLM server and model as the agent, so a
+# run costs nothing on the OpenAI key. tau-bench's simulator is otherwise
+# unchanged (same prompt, same ###STOP### protocol); user_sim.py passes these
+# settings with every request. Thinking off: a simulated customer needs no
+# reasoning, and it would multiply the simulator's latency. 0.7 is Qwen's
+# recommended non-thinking temperature; like gpt-4o's default it samples, so
+# trials differ.
+#
+# NOT comparable with gpt-4o-simulator runs: the simulator affects scores.
+# Every arm in one comparison must use the same simulator.
+user_model: qwen3.5-35b-a3b
+user_provider: openai
+user_base_url: http://localhost:8000/v1
+user_api_key_env: VLLM_API_KEY
+user_strategy: llm
+user_temperature: 0.7
+user_extra_body: {chat_template_kwargs: {enable_thinking: false}}
+# shares the GPUs with the agents, so a request can queue behind long prefills
+user_request_timeout: 1800
+
+# placeholder, same as the 397B: cost is only compared between arms on this
+# model, and is recomputed from token counts at analysis time
+pricing:
+  qwen3.5-35b-a3b: {input: 0.15, output: 0.60}

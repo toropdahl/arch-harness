@@ -41,7 +41,9 @@ from ..config import RunConfig
 from ..metrics import ServingMeter
 from ..tau_adapter import TauSession
 from .prompts import (HANDOFF_NOTE_DESCRIPTION, HANDOFF_NOTE_FRAME,
-                      handoff_prompt, handoff_tool_description)
+                      HANDOFF_REFUSED_CAP, HANDOFF_REFUSED_TURN,
+                      HANDOFF_REFUSED_TURN_NOTE, handoff_prompt,
+                      handoff_tool_description)
 from .roles import (ACTION, HANDOFF_TOOL_FOR, TRIAGE, partition_tools,
                     tools_for_handoff_role)
 
@@ -67,18 +69,12 @@ def _make_handoff_tool(role: str, session: TauSession,
     def _call(**kwargs) -> str:
         if session.delegations_exhausted:
             session.log_delegation_refused(target)
-            return (f"Error: this conversation has used its budget of "
-                    f"{session.max_delegations} handoffs. No further handoff "
-                    f"is possible. Help the customer yourself, or escalate to "
-                    f"a human agent.")
+            return HANDOFF_REFUSED_CAP.format(
+                max_delegations=session.max_delegations)
         if handoff.used_this_turn:
             # see ONE_HANDOFF_PER_TURN in prompts.py
-            session.log_delegation_refused(target)
-            return (f"Error: the conversation was handed to you after the "
-                    f"customer's last message, so it cannot be handed on "
-                    f"until the customer has replied. Reply to the customer "
-                    f"yourself: explain any problem, or ask for what you "
-                    f"need.")
+            session.log_delegation_refused(target, HANDOFF_REFUSED_TURN_NOTE)
+            return HANDOFF_REFUSED_TURN
         handoff.pending = (role, target, str(kwargs.get("note", "")))
         return f"Handed off to the {target} agent."
 
@@ -124,14 +120,22 @@ def _make_agent(role: str, session: TauSession, cfg: RunConfig,
                 meters: dict[str, ServingMeter]):
     tools = _stop_after_handoff(
         _make_tools(session, tools_for_handoff_role(groups, role)), handoff)
-    agent = create_agent(
+    # the per-turn budget (the single agent's) is set per invoke in _solve,
+    # because one customer turn can take the same agent several invokes
+    return create_agent(
         model=_make_llm(cfg, role, meters),
         tools=[_make_handoff_tool(role, session, handoff)] + tools,
-        system_prompt=handoff_prompt(role, session.wiki),
+        system_prompt=handoff_prompt(role, session.wiki, session.domain),
     )
-    # same per-turn budget as the single agent and the supervisor
-    return agent.with_config(
-        recursion_limit=langgraph_recursion_limit(cfg.max_turns))
+
+
+def _steps_used(messages: list, start: int) -> int:
+    """Graph steps an agent has spent on messages[start:]: one per model
+    call, plus one tool step after each call that made tool calls (a turn's
+    parallel calls run in one step). This is how langgraph_recursion_limit
+    counts, so the remainder is what the same agent may still spend."""
+    return sum(2 if m.tool_calls else 1
+               for m in messages[start:] if isinstance(m, AIMessage))
 
 
 @register("langgraph", "multi_handoff")
@@ -147,10 +151,22 @@ def solve(session: TauSession, cfg: RunConfig,
     transcript: list = [HumanMessage(content=session.initial_observation)]
     messages: list = list(transcript)
     active = TRIAGE
+    # The per-turn budget is one agent's for one customer turn, however many
+    # invokes the turn takes: a refused handoff ends the invoke
+    # (return_direct) and the same agent is invoked again on the same
+    # messages, so what it has spent since the turn began comes off the
+    # limit. Until 7 Nov 2026 every re-invoke started with a full budget, and
+    # an agent that called its handoff tool again after each refusal was
+    # bounded by the episode clock alone.
+    limit = langgraph_recursion_limit(cfg.max_turns)
+    turn_start = len(messages)   # where the active agent's current turn began
     # As in the other solvers, a GraphRecursionError is not caught: the agent
     # holding the conversation failing is the architecture failing.
     while not session.done:
-        state = agents[active].invoke({"messages": messages})
+        state = agents[active].invoke(
+            {"messages": messages},
+            config={"recursion_limit":
+                    max(0, limit - _steps_used(messages, turn_start))})
         messages = state["messages"]
         if handoff.pending is not None:
             source, active, note = handoff.pending
@@ -159,10 +175,11 @@ def solve(session: TauSession, cfg: RunConfig,
             session.log_handoff(source, active, note)
             messages = transcript + [HumanMessage(
                 content=HANDOFF_NOTE_FRAME.format(source=source, note=note))]
+            turn_start = len(messages)   # the receiving agent's own budget
             continue
         if isinstance(messages[-1], ToolMessage) and not session.time_exhausted:
             # a refused handoff also ends the run, being return_direct; let
-            # the same agent read the refusal and go on
+            # the same agent read the refusal and go on, within its budget
             continue
         reply = final_text(messages)
         user_reply, done = session.respond(reply)
@@ -171,3 +188,4 @@ def solve(session: TauSession, cfg: RunConfig,
         if not done:
             transcript.append(HumanMessage(content=user_reply))
             messages.append(HumanMessage(content=user_reply))
+            turn_start = len(messages)

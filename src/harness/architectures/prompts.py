@@ -30,9 +30,7 @@ your specialists. Your own tools are only for escalating to a human agent \
 and for thinking out loud.
 
 Your specialists:
-- lookup agent: can read data (users, orders, products). Cannot change anything.
-- transaction agent: can change data (cancel, modify, exchange, return). \
-Cannot look anything up, so give it every ID and detail it needs.
+{specialists}
 
 How to work:
 - Follow the domain policy below exactly.
@@ -148,11 +146,9 @@ This system is a supervisor plus one or more specialist agents. Both sides
 follow these rules exactly; they are not suggestions.
 
 ## Identifiers
-- Every id in this domain is opaque: user ids, order ids, item ids, product
-  ids, payment method ids. They cannot be guessed, derived from a name, or
-  recognised from a description.
+{ids_opaque}
 - Quote every id exactly as a tool returned it. Never replace an id with a
-  description ("the smart thermostat"), and never send a description where an
+  description ({id_example}), and never send a description where an
   id is required.
 - Never invent an id or a value. If you do not have one, obtain it. If you
   cannot obtain it, say so explicitly.
@@ -171,14 +167,7 @@ follow these rules exactly; they are not suggestions.
   while any MISSING field is still unresolved.
 
 ## Irreversible actions
-- Several actions can be performed only once per order and cannot be undone.
-  A wrong one is permanent: it locks the order and the request can no longer
-  be completed.
-- Before any such action, confirm by lookup that the order is in the status
-  the policy requires, and that every id you are about to use came from tool
-  output rather than from a description.
-- Never perform a write in order to discover whether it will work. If you are
-  not certain of the status and the ids, look them up first.
+{irreversible}
 
 ## Reporting (what a specialist sends back)
 Reply with exactly these three lines, in this order, and nothing else:
@@ -189,7 +178,7 @@ MISSING: the exact fields you need in order to proceed; or NONE
 
 Rules for the three lines:
 - STATUS: BLOCKED requires MISSING to name at least one concrete field, such
-  as "status of order #W0000000" or "payment method id". BLOCKED together with
+  as {blocked_example} or "payment method id". BLOCKED together with
   MISSING: NONE is not a valid report -- if nothing is missing you are either
   DONE or in ERROR.
 - MISSING may only name data obtainable from the tools. Never ask for a
@@ -206,14 +195,75 @@ Rules for the three lines:
 """
 
 
-def coordination_protocol(memory: str = MEMORY_NONE) -> str:
+# The domain's own nouns in the supervisor prompt and the protocol. The
+# retail entries are the text these templates held before airline existed,
+# verbatim, so retail prompts are unchanged byte for byte.
+_DOMAIN_TEXT = {
+    "retail": {
+        "specialists": (
+            "- lookup agent: can read data (users, orders, products). Cannot "
+            "change anything.\n"
+            "- transaction agent: can change data (cancel, modify, exchange, "
+            "return). Cannot look anything up, so give it every ID and detail "
+            "it needs."),
+        "ids_opaque": (
+            "- Every id in this domain is opaque: user ids, order ids, item "
+            "ids, product\n  ids, payment method ids. They cannot be guessed, "
+            "derived from a name, or\n  recognised from a description."),
+        "id_example": '"the smart thermostat"',
+        "irreversible": (
+            "- Several actions can be performed only once per order and cannot "
+            "be undone.\n  A wrong one is permanent: it locks the order and the "
+            "request can no longer\n  be completed.\n"
+            "- Before any such action, confirm by lookup that the order is in "
+            "the status\n  the policy requires, and that every id you are about "
+            "to use came from tool\n  output rather than from a description.\n"
+            "- Never perform a write in order to discover whether it will work. "
+            "If you are\n  not certain of the status and the ids, look them up "
+            "first."),
+        "blocked_example": '"status of order #W0000000"',
+    },
+    "airline": {
+        "specialists": (
+            "- lookup agent: can read data (users, reservations, flights, "
+            "airports). Cannot change anything.\n"
+            "- transaction agent: can change data (book, cancel, change "
+            "flights, baggage and passengers, send certificates). Cannot look "
+            "anything up, so give it every ID and detail it needs."),
+        "ids_opaque": (
+            "- Every id in this domain is opaque: user ids, reservation ids, "
+            "flight numbers,\n  payment method ids. They cannot be guessed, "
+            "derived from a name, or\n  recognised from a description."),
+        "id_example": '"the morning flight to Boston"',
+        "irreversible": (
+            "- Bookings, cancellations and changes to a reservation cannot be "
+            "undone.\n  A wrong one is permanent and the request can no longer "
+            "be completed.\n"
+            "- Before any such action, confirm by lookup that the reservation "
+            "and the\n  flights are in the state the policy requires, and that "
+            "every id you are about\n  to use came from tool output rather "
+            "than from a description.\n"
+            "- Never perform a write in order to discover whether it will work. "
+            "If you are\n  not certain of the state and the ids, look them up "
+            "first."),
+        "blocked_example": '"status of reservation ABC123"',
+    },
+}
+
+
+def coordination_protocol(memory: str = MEMORY_NONE,
+                          domain: str = "retail") -> str:
     """The shared contract, told truthfully about what workers remember.
 
     Both sides of every hand-off see this same text; if it claimed workers were
     stateless while they were not, the supervisor would be coordinating against
     a false model of the system.
     """
-    return COORDINATION_PROTOCOL_TEMPLATE.format(memory_rule=_MEMORY_RULE[memory])
+    text = _DOMAIN_TEXT[domain]
+    return COORDINATION_PROTOCOL_TEMPLATE.format(
+        memory_rule=_MEMORY_RULE[memory], ids_opaque=text["ids_opaque"],
+        id_example=text["id_example"], irreversible=text["irreversible"],
+        blocked_example=text["blocked_example"])
 
 
 # the stateless contract, kept as a module-level constant for callers that
@@ -221,11 +271,12 @@ def coordination_protocol(memory: str = MEMORY_NONE) -> str:
 COORDINATION_PROTOCOL = coordination_protocol(MEMORY_NONE)
 
 
-def worker_prompt(role: str, wiki: str, memory: str = MEMORY_NONE) -> str:
+def worker_prompt(role: str, wiki: str, memory: str = MEMORY_NONE,
+                  domain: str = "retail") -> str:
     """Assemble a specialist's full system prompt."""
     return WORKER_PROMPT.format(
         role_frame=WORKER_ROLE_FRAME + _MEMORY_FRAME[memory],
-        protocol=coordination_protocol(memory),
+        protocol=coordination_protocol(memory, domain),
         wiki=policy_for_role(role, wiki),
     )
 
@@ -272,11 +323,7 @@ a time. The customer sees one conversation and does not know there are two \
 agents.
 
 The team:
-- triage agent: authenticates the customer, finds out what they want, and \
-looks up the user, orders and products involved. Cannot change anything.
-- action agent: makes changes (cancel, modify, exchange, return, address and \
-payment updates). Can check a user, an order or a product before changing \
-it, but cannot search for a user or browse the product catalog.
+{team}
 
 {duties}
 
@@ -285,7 +332,7 @@ Handing off:
 turn ends there, and the {other} agent writes the next reply to the customer.
 - The {other} agent sees the conversation with the customer and your handoff \
 note, but none of your tool calls or tool output. Put everything it needs in \
-the note: the user id, every order, item, product and payment method id \
+the note: the user id, {note_ids} \
 involved, quoted exactly as the tools returned them, and what the customer \
 asked for.
 - Earlier replies in the conversation may have been written by the other \
@@ -307,6 +354,33 @@ customer, or when the work is done, reply to the customer in plain text.
 
 {wiki}"""
 
+_HANDOFF_TEAM = {
+    "retail": (
+        "- triage agent: authenticates the customer, finds out what they want, "
+        "and looks up the user, orders and products involved. Cannot change "
+        "anything.\n"
+        "- action agent: makes changes (cancel, modify, exchange, return, "
+        "address and payment updates). Can check a user, an order or a product "
+        "before changing it, but cannot search for a user or browse the "
+        "product catalog."),
+    # the action agent's reads are the user, the reservation and the flight
+    # searches (roles.VERIFY_TOOLS): what it needs to check availability and
+    # price before booking or changing flights
+    "airline": (
+        "- triage agent: authenticates the customer, finds out what they want, "
+        "and looks up the user, reservations and flights involved. Cannot "
+        "change anything.\n"
+        "- action agent: makes changes (book, cancel, change flights or cabin, "
+        "baggage, passengers, send certificates). Can check a user, a "
+        "reservation and flight availability before making a change, but "
+        "cannot list airports."),
+}
+
+_HANDOFF_NOTE_IDS = {
+    "retail": "every order, item, product and payment method id",
+    "airline": "every reservation id, flight number and payment method id",
+}
+
 _HANDOFF_DUTIES = {
     TRIAGE: """Your part: authenticate the customer, find out what they \
 want, and look up what the request involves. If the request needs a change \
@@ -319,6 +393,20 @@ to change, as the policy requires, get the customer's explicit confirmation, \
 then make the change. If the customer raises a new request that needs a \
 search you cannot do (finding a user, browsing products), hand off to the \
 triage agent.""",
+}
+
+_HANDOFF_DUTIES_AIRLINE = {
+    TRIAGE: """Your part: authenticate the customer, find out what they \
+want, and look up what the request involves. If the request needs a booking \
+or a change to a reservation, hand off to the action agent once you hold the \
+ids. If the customer only needs information, answer them yourself.""",
+    ACTION: """Your part: the triage agent has already authenticated the \
+customer, and the user id is in its handoff note, so never authenticate \
+again. Check the current state of every reservation you are about to change, \
+and the availability and price of every flight you are about to book, as the \
+policy requires, get the customer's explicit confirmation, then make the \
+change. If the customer raises a new request that needs a lookup you cannot \
+do, hand off to the triage agent.""",
 }
 
 
@@ -344,21 +432,61 @@ def handoff_tool_description(target: str) -> str:
             f"output.")
 
 
-def handoff_prompt(role: str, wiki: str) -> str:
+# A handoff the harness refuses, as the tool result the sender reads: the
+# per-episode cap, or ONE_HANDOFF_PER_TURN. Shared so both frameworks show the
+# model the same text. LangGraph returns it from the handoff tool itself; the
+# SDK hides the handoff tool while a rule applies (is_enabled) and returns it
+# for a call to the hidden tool (openai_sdk_handoff._tool_not_found). Until
+# 7 Nov 2026 such a call raised in the SDK and the episode crashed.
+HANDOFF_REFUSED_CAP = (
+    "Error: this conversation has used its budget of {max_delegations} "
+    "handoffs. No further handoff is possible. Help the customer yourself, "
+    "or escalate to a human agent.")
+
+HANDOFF_REFUSED_TURN = (
+    "Error: the conversation was handed to you after the customer's last "
+    "message, so it cannot be handed on until the customer has replied. "
+    "Reply to the customer yourself: explain any problem, or ask for what "
+    "you need.")
+
+# how the second refusal is logged (TauSession.log_delegation_refused), so
+# the two reasons can be told apart in a trajectory; the cap keeps the
+# logger's default note
+HANDOFF_REFUSED_TURN_NOTE = ("one handoff per customer message: handed off "
+                             "since the customer last spoke")
+
+
+def handoff_prompt(role: str, wiki: str, domain: str = "retail") -> str:
     """Assemble a multi_handoff agent's full system prompt."""
     other = ACTION if role == TRIAGE else TRIAGE
-    return HANDOFF_PROMPT.format(role=role, duties=_HANDOFF_DUTIES[role],
+    duties = (_HANDOFF_DUTIES if domain == "retail"
+              else _HANDOFF_DUTIES_AIRLINE)[role]
+    return HANDOFF_PROMPT.format(role=role, duties=duties,
+                                 team=_HANDOFF_TEAM[domain],
+                                 note_ids=_HANDOFF_NOTE_IDS[domain],
                                  handoff_tool=HANDOFF_TOOL_FOR[role],
                                  other=other, wiki=wiki)
 
 
 def supervisor_prompt(layout: str, wiki: str,
-                      memory: str = MEMORY_NONE, fanout: bool = False) -> str:
-    """Assemble the supervisor's full system prompt for a tool layout."""
+                      memory: str = MEMORY_NONE, fanout: bool = False,
+                      domain: str = "retail") -> str:
+    """Assemble the supervisor's full system prompt for a tool layout.
+
+    Airline has the strict layout only, without fan-out: the orchestrator_writes
+    prompt and the fan-out rule are written in retail's terms (orders,
+    products, variants). AIRLINE_ARCHITECTURES in scripts/run.py stops other
+    arms before they start.
+    """
+    if domain != "retail" and (fanout or layout == ORCHESTRATOR_WRITES):
+        raise ValueError(f"{domain}: only the strict supervisor layout, "
+                         f"without fan-out, has prompts for this domain")
     template = (SUPERVISOR_PROMPT_ORCHESTRATOR_WRITES
                 if layout == ORCHESTRATOR_WRITES else SUPERVISOR_PROMPT)
-    protocol = coordination_protocol(memory)
+    protocol = coordination_protocol(memory, domain)
+    fields = {"specialists": _DOMAIN_TEXT[domain]["specialists"]
+              } if template is SUPERVISOR_PROMPT else {}
     return template.format(
         protocol=(FANOUT_RULE + "\n" + protocol) if fanout else protocol,
-        wiki=policy_for_role(SUPERVISOR, wiki),
+        wiki=policy_for_role(SUPERVISOR, wiki), **fields,
     )

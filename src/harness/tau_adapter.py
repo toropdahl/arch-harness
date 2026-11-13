@@ -28,7 +28,7 @@ from tau_bench.envs import get_env
 from tau_bench.types import Action, RESPOND_ACTION_NAME
 
 from .config import ContextLoad, RunConfig
-from .load import catalog_records, pad_observation
+from .load import pad_observation, pad_records
 
 
 @dataclass
@@ -51,9 +51,13 @@ class TauSession:
     def __init__(self, env, task_index: int, max_turns: int,
                  max_delegations: int = 20,
                  max_episode_seconds: float = 420.0,
-                 context_load: ContextLoad | None = None):
+                 context_load: ContextLoad | None = None,
+                 domain: str = "retail"):
         self.env = env
         self.task_index = task_index
+        # "retail" | "airline": multi-agent prompts and delegation tools use
+        # the domain's own nouns (orders vs reservations)
+        self.domain = domain
         self.context_load = context_load or ContextLoad()
         self.max_turns = max_turns
         self.max_delegations = max_delegations
@@ -84,9 +88,10 @@ class TauSession:
         reset = env.reset(task_index=task_index)
         self.initial_observation: str = reset.observation
         self.trajectory.append({"role": "user", "content": reset.observation})
-        # snapshot of the catalog padding is drawn from, taken from the freshly
-        # reset database so it is identical for every arm and every trial
-        self._catalog = (catalog_records(env.data)
+        # snapshot of the records padding is drawn from (retail catalog,
+        # airline flights), taken from the freshly reset database so it is
+        # identical for every arm and every trial
+        self._catalog = (pad_records(env.data, self.context_load.pad_source)
                          if self.context_load.enabled else [])
 
     @classmethod
@@ -100,7 +105,7 @@ class TauSession:
             task_index=task_index,
         )
         return cls(env, task_index, cfg.max_turns, cfg.max_delegations,
-                   cfg.max_episode_seconds, cfg.context_load)
+                   cfg.max_episode_seconds, cfg.context_load, cfg.env)
 
     # -- the only two ways an agent may act ---------------------------------
 
@@ -244,15 +249,18 @@ class TauSession:
              "chars": len(text), "text": text}
         )
 
-    def log_delegation_refused(self, role: str) -> None:
+    def log_delegation_refused(self, role: str, note: str | None = None) -> None:
         with self._lock:
-            return self._log_delegation_refused(role)
+            return self._log_delegation_refused(role, note)
 
-    def _log_delegation_refused(self, role: str) -> None:
-        """Record a delegation that was refused by the cap rather than run."""
+    def _log_delegation_refused(self, role: str,
+                                note: str | None = None) -> None:
+        """Record a delegation (or a multi_handoff handoff) that was refused
+        rather than run: by the per-episode cap, unless the solver gives
+        another reason (prompts.HANDOFF_REFUSED_TURN_NOTE)."""
         self.trajectory.append(
             {"role": "delegation_refused", "worker": role,
-             "note": f"delegation cap of {self.max_delegations} reached"}
+             "note": note or f"delegation cap of {self.max_delegations} reached"}
         )
         self.n_delegations_refused += 1
 

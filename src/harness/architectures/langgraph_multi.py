@@ -163,7 +163,8 @@ def _make_worker_agent(role: str, session: TauSession,
         tools=tools,
         # role-specific policy + a frame telling the worker how to read the
         # second-person language the policy still contains
-        system_prompt=worker_prompt(role, session.wiki, memory),
+        system_prompt=worker_prompt(role, session.wiki, memory,
+                                    session.domain),
     )
     return agent.with_config(recursion_limit=step_limit)
 
@@ -225,7 +226,7 @@ def _make_delegation_tools(worker_agents: dict, session: TauSession,
     get a string back", which is what keeps its own loop trivial.
     """
     tools = []
-    for info in delegation_tools_for_layout(layout):
+    for info in delegation_tools_for_layout(layout, session.domain):
         fn = info["function"]
         name = fn["name"]
         role = WORKER_FOR_DELEGATION_TOOL[name]
@@ -330,7 +331,7 @@ def _make_supervisor_agent(session: TauSession, cfg: RunConfig,
         model=llm,
         tools=tools,
         system_prompt=supervisor_prompt(layout, session.wiki, memory.mode,
-                                        fanout=fanout),
+                                        fanout=fanout, domain=session.domain),
     )
     # Same budget the single-agent baseline uses, for comparability.
     return agent.with_config(

@@ -61,6 +61,8 @@ class ContextLoad:
     # "catalog": full product records from the retail catalog, under a
     # related_products key. Realistic, but carries real-looking ids, so part
     # of the load is interference rather than pure length.
+    # "flights": the airline equivalent, full flight records (schedule and
+    # per-date status and prices) under a related_flights key.
     pad_source: str = "catalog"
     # read tools that return a JSON object; find_user_id_* returns a bare id,
     # write tools are left alone so the write path is never touched
@@ -71,13 +73,25 @@ class ContextLoad:
         self.pad_tools = tuple(self.pad_tools)   # YAML gives a list
         if self.pad_tokens < 0:
             raise ValueError("context_load.pad_tokens must be >= 0")
-        if self.pad_source != "catalog":
+        if self.pad_source not in ("catalog", "flights"):
             raise ValueError(f"unknown context_load.pad_source: "
-                             f"{self.pad_source!r} (only 'catalog' exists)")
+                             f"{self.pad_source!r} (catalog | flights)")
 
     @property
     def enabled(self) -> bool:
         return self.pad_tokens > 0
+
+
+# Per-domain defaults for what a config leaves out of context_load. Airline's
+# JSON-object reads are the user, a reservation and the airport list; the two
+# flight searches return JSON lists and so are never padded (as in retail,
+# only objects are).
+CONTEXT_LOAD_DEFAULTS = {
+    "retail": {},
+    "airline": {"pad_source": "flights",
+                "pad_tools": ("get_user_details", "get_reservation_details",
+                              "list_all_airports")},
+}
 
 
 @dataclass
@@ -138,6 +152,13 @@ class RunConfig:
     # Same as ModelSpec.request_timeout, for the user simulator (litellm,
     # whose default is far longer than the openai SDK's). None = default.
     user_request_timeout: float | None = None
+    # Sent with every user-simulator request when set (user_sim.py). For a
+    # local Qwen simulator, temperature 0 and
+    #   user_extra_body: {chat_template_kwargs: {enable_thinking: false}}
+    # keep it fast and repeatable; gpt-4o runs leave both unset, which is what
+    # every earlier result used.
+    user_temperature: float | None = None
+    user_extra_body: dict | None = None
 
     # model name -> {"input": USD per 1M tokens, "output": USD per 1M tokens}
     # Cost is computed in analysis from logged token counts, so the price
@@ -156,7 +177,11 @@ def load_config(path: str | Path) -> RunConfig:
     models = {
         role: ModelSpec(**spec) for role, spec in (raw.pop("models", {}) or {}).items()
     }
-    load = ContextLoad(**(raw.pop("context_load", None) or {}))
+    env = raw.get("env", "retail")
+    if env not in CONTEXT_LOAD_DEFAULTS:
+        raise ValueError(f"unknown env: {env!r} (retail | airline)")
+    load = ContextLoad(**{**CONTEXT_LOAD_DEFAULTS[env],
+                          **(raw.pop("context_load", None) or {})})
     cfg = RunConfig(**raw, models=models, context_load=load)
     if "agent" not in cfg.models:
         raise ValueError("config must define models.agent")

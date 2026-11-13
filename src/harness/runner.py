@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import dataclasses
 import json
-import os
 import random
 import statistics
 import threading
@@ -31,6 +30,7 @@ from .architectures import get_solver
 from .config import RunConfig
 from .metrics import ServingMeter, summarize_calls
 from .tau_adapter import TauSession
+from .user_sim import configure_user_simulator
 
 
 def run(cfg: RunConfig) -> Path:
@@ -43,21 +43,12 @@ def run(cfg: RunConfig) -> Path:
     snapshot = dataclasses.asdict(cfg)
     snapshot["_run_id"] = run_id
     (out / "config.yaml").write_text(yaml.safe_dump(snapshot, sort_keys=False))
-    # redirect the user simulator before any env is constructed: tau-bench
-    # builds it inside get_env, and litellm resolves the endpoint from these
+    # before any env is constructed: tau-bench's simulator makes its first
+    # request inside get_env
+    configure_user_simulator(cfg)
     if cfg.user_base_url:
-        os.environ["OPENAI_API_BASE"] = cfg.user_base_url
-        os.environ["OPENAI_BASE_URL"] = cfg.user_base_url
-        os.environ.setdefault("OPENAI_API_KEY",
-                              os.environ.get(cfg.user_api_key_env) or "EMPTY")
         print(f"[{cfg.run_name}] user simulator -> {cfg.user_base_url} "
               f"({cfg.user_model})")
-
-    if cfg.user_request_timeout is not None:
-        # litellm reads this module attribute for calls that pass no timeout;
-        # tau-bench's user simulator passes none
-        import litellm
-        litellm.request_timeout = cfg.user_request_timeout
 
     solver = get_solver(cfg.framework, cfg.architecture)
     episodes_path = out / "episodes.jsonl"

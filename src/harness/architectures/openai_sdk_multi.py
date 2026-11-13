@@ -35,10 +35,8 @@ from agents import (
 )
 from agents.exceptions import MaxTurnsExceeded
 from agents.models.openai_chatcompletions import OpenAIChatCompletionsModel
-from openai import AsyncOpenAI
-
 from . import register, sdk_max_turns, worker_max_turns_sdk
-from .openai_sdk_single import _make_tools
+from .openai_sdk_single import _make_tools, make_metered_client
 from ..config import RunConfig
 from ..metrics import ServingMeter
 from ..tau_adapter import TauSession
@@ -77,13 +75,8 @@ def _make_model(cfg: RunConfig, role: str,
     spec = cfg.models.get(role, cfg.models["agent"])
     if role not in meters:
         meters[role] = ServingMeter(role=role, model=spec.name)
-    client = AsyncOpenAI(
-        base_url=spec.base_url,
-        api_key=spec.api_key,
-        http_client=meters[role].make_async_client(),
-        max_retries=spec.max_retries,
-    )
-    return OpenAIChatCompletionsModel(model=spec.name, openai_client=client)
+    return OpenAIChatCompletionsModel(
+        model=spec.name, openai_client=make_metered_client(spec, meters[role]))
 
 
 def _settings(cfg: RunConfig, role: str) -> ModelSettings:
@@ -105,7 +98,7 @@ def _make_worker_agent(role: str, session: TauSession,
     """
     return Agent(
         name=f"{role}_agent",
-        instructions=worker_prompt(role, session.wiki, memory),
+        instructions=worker_prompt(role, session.wiki, memory, session.domain),
         tools=_make_tools(session, tools_for_role(groups, role, layout)),
         model=_make_model(cfg, role, meters),
         model_settings=_settings(cfg, role),
@@ -173,7 +166,7 @@ def _make_delegation_tools(worker_agents: dict[str, Agent],
     a string back".
     """
     tools = []
-    for info in delegation_tools_for_layout(layout):
+    for info in delegation_tools_for_layout(layout, session.domain):
         fn = info["function"]
         name = fn["name"]
         role = WORKER_FOR_DELEGATION_TOOL[name]
@@ -214,7 +207,8 @@ def _make_supervisor_agent(session: TauSession, cfg: RunConfig,
              + _make_tools(session, tools_for_role(groups, SUPERVISOR, layout)))
     return Agent(
         name="supervisor_agent",
-        instructions=supervisor_prompt(layout, session.wiki, memory.mode),
+        instructions=supervisor_prompt(layout, session.wiki, memory.mode,
+                                       domain=session.domain),
         tools=tools,
         model=_make_model(cfg, SUPERVISOR, meters),
         model_settings=_settings(cfg, SUPERVISOR),
