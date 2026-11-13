@@ -37,7 +37,8 @@
 #
 # Environment: VLLM_CONTAINER (default vllm-35b-thesis, made by
 # shell_scripts/make_thesis_container.sh), MODEL (default qwen3.5-35b-a3b),
-# KEEP_VLLM=1 to leave the container running. A step whose config has no
+# KEEP_VLLM=1 to leave the container running, PYTHON (default the repo's
+# .venv/bin/python, so no venv needs activating). A step whose config has no
 # user_base_url uses the gpt-4o user simulator and needs OPENAI_API_KEY (read
 # from .env).
 #
@@ -72,6 +73,16 @@ for v in "$FOR" "$STEP_MAX"; do
   case "$v" in ""|*[!0-9]*) [ -z "$v" ] || { echo "want whole minutes, got '$v'"; exit 2; } ;; esac
 done
 cd "$(dirname "$0")/.."
+
+# The harness's own Python: the repo's .venv when there is one, so a night
+# does not depend on the shell having activated it (the box's /usr/bin/python3
+# is 3.8 without the harness's packages). PYTHON overrides it.
+PY="${PYTHON:-}"
+if [ -z "$PY" ]; then
+  if [ -x .venv/bin/python ]; then PY=.venv/bin/python; else PY=python3; fi
+fi
+"$PY" -c "import langchain, agents, tau_bench, litellm" 2>/dev/null \
+  || { echo "$PY cannot import the harness's packages; create .venv (pip install -e .) or set PYTHON"; exit 2; }
 
 steps=()
 while IFS= read -r line || [ -n "$line" ]; do
@@ -191,7 +202,7 @@ for step in "${steps[@]}"; do
     # sweep gets SIGINT and loses only the episodes in flight
     # shellcheck disable=SC2086  # args is a list of sweep.py arguments
     timeout --foreground -s INT -k 120 "$limit" \
-      python3 scripts/sweep.py $args --resume 2>&1 | tee -a "$LOG" || rc=$?
+      "$PY" scripts/sweep.py $args --resume 2>&1 | tee -a "$LOG" || rc=$?
     if [ "$rc" = 124 ] || [ "$rc" = 137 ]; then
       stopped_early=1
       if [ "$capped" = 1 ] && [ "$(date +%s)" -lt "$DEADLINE" ]; then
