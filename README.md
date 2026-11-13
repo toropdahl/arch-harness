@@ -71,6 +71,12 @@ the `vllm-35b-thesis` container (`shell_scripts/make_thesis_container.sh`).
 one command (the plan file's header has it); `shell_scripts/run_night.sh` runs
 one window.
 
+`scripts/tools/thesis_figures.py` turns the finished thesis runs into the
+report's figures and tables (`report/figures/thesis/`), with `stats.txt` (the
+numbers the text quotes) and `catalogue.tex` (every figure with a draft caption;
+compile it with `tectonic`). It skips runs still in progress, so rerun it after
+each night.
+
 ## Layout
 
 ```
@@ -97,6 +103,7 @@ scripts/tools/
   dump_wiki.py         write each domain policy out for reading
   show_agents.py       what every agent sees (tools, policy, prompt), offline
   render_transcript.py one episode as readable Markdown (--dry-run = free)
+  thesis_figures.py    report figures, tables and stats from results/thesis_*
 ```
 
 ## Architectures
