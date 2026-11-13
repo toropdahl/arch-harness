@@ -6,7 +6,8 @@
 
 The config carries the environment, task set and model endpoints; the arm is
 chosen on the command line, so one config covers every arm. run_name defaults
-to <task_split>_<framework>_<architecture> unless given.
+to <task_split>_<framework>_<architecture> unless given (airline:
+airline_<task_split>_..., so it never shares a results dir with retail).
 """
 import argparse
 import dataclasses
@@ -34,6 +35,12 @@ ARCHITECTURES = (
     "multi_stateful_ledger",
 )
 
+# Arms with airline prompts. The supervisor layouts other than strict, and
+# fan-out, are written in retail's terms (orders, products, variants); see
+# prompts.supervisor_prompt.
+AIRLINE_ARCHITECTURES = ("single", "single_compact", "multi_homogeneous",
+                         "multi_handoff")
+
 
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__,
@@ -60,6 +67,9 @@ def build_parser() -> argparse.ArgumentParser:
                     help="episodes to run at once (default 1). Episodes are "
                          "independent; latency is not comparable across "
                          "different values.")
+    ap.add_argument("--task-ids",
+                    help="comma-separated task indices to run instead of the "
+                         "config's (e.g. a subset of hard tasks)")
     return ap
 
 
@@ -106,6 +116,8 @@ def apply_overrides(cfg, args):
         cfg.architecture = args.architecture
     if args.trials is not None:
         cfg.num_trials = args.trials
+    if args.task_ids:
+        cfg.task_indices = [int(t) for t in args.task_ids.split(",")]
     if args.tasks is not None:
         cfg.task_indices = cfg.task_indices[:args.tasks]
     if args.concurrency is not None:
@@ -113,12 +125,16 @@ def apply_overrides(cfg, args):
     if args.pad_tokens is not None:
         cfg.context_load = dataclasses.replace(cfg.context_load,
                                                pad_tokens=args.pad_tokens)
+    if cfg.env == "airline" and cfg.architecture not in AIRLINE_ARCHITECTURES:
+        sys.exit(f"{cfg.architecture} has no airline prompts; airline runs "
+                 f"{', '.join(AIRLINE_ARCHITECTURES)}")
     # a load level must never share a results dir with another level: the
     # episodes.jsonl is append-only and analysis groups by directory
     level = (f"_pad{cfg.context_load.pad_tokens}"
              if cfg.context_load.enabled else "")
+    domain = "" if cfg.env == "retail" else f"{cfg.env}_"
     cfg.run_name = (args.run_name or
-                    f"{args.name_prefix}{cfg.task_split}_{cfg.framework}_"
+                    f"{args.name_prefix}{domain}{cfg.task_split}_{cfg.framework}_"
                     f"{cfg.architecture}{level}")
     if args.resume:
         if cfg.num_trials != 1:

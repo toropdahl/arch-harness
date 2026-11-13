@@ -48,10 +48,14 @@ def main() -> None:
     ap.add_argument("--resume", action="store_true",
                     help="passed to run.py: skip tasks already in each arm's "
                          "episodes.jsonl (1-trial runs)")
+    ap.add_argument("--task-ids",
+                    help="passed to run.py: comma-separated task indices")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
 
     cfg = load_config(args.config)
+    if args.task_ids:
+        cfg.task_indices = [int(t) for t in args.task_ids.split(",")]
     n_tasks = args.tasks or len(cfg.task_indices)
     levels = args.pad_tokens or [None]
     jobs = [(fw, arm, lvl) for lvl in levels
@@ -79,6 +83,8 @@ def main() -> None:
             cmd += ["--tasks", str(args.tasks)]
         if args.resume:
             cmd += ["--resume"]
+        if args.task_ids:
+            cmd += ["--task-ids", args.task_ids]
         if args.concurrency:
             cmd += ["--concurrency", str(args.concurrency)]
         cmds.append(cmd)

@@ -1,0 +1,16 @@
+# Example plan for shell_scripts/run_night.sh: copy it, edit it, run it.
+#   bash shell_scripts/run_night.sh shell_scripts/plans/example.txt --until=09:00 --step-max=75
+#
+# One step per line: a name, '|', then the scripts/sweep.py arguments, config
+# first. Each step runs with --resume. Give every distinct run its own
+# --name-prefix, so results never share a directory.
+#
+# Retail at padding 0 with the user simulator on the GPU (no OpenAI cost):
+# single, LangGraph handoff and SDK handoff, three trials, interleaved by
+# trial so a cut-off night still leaves every arm with the same trials.
+t1 single + handoff|configs/vllm_small_localuser.yaml --arms single multi_handoff --pad-tokens 0 --name-prefix thesis_t1_
+t1 sdk handoff|configs/vllm_small_localuser.yaml --frameworks openai_sdk --arms multi_handoff --pad-tokens 0 --name-prefix thesis_t1_
+t2 single + handoff|configs/vllm_small_localuser.yaml --arms single multi_handoff --pad-tokens 0 --name-prefix thesis_t2_
+t2 sdk handoff|configs/vllm_small_localuser.yaml --frameworks openai_sdk --arms multi_handoff --pad-tokens 0 --name-prefix thesis_t2_
+t3 single + handoff|configs/vllm_small_localuser.yaml --arms single multi_handoff --pad-tokens 0 --name-prefix thesis_t3_
+t3 sdk handoff|configs/vllm_small_localuser.yaml --frameworks openai_sdk --arms multi_handoff --pad-tokens 0 --name-prefix thesis_t3_
