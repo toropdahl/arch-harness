@@ -12,6 +12,12 @@
 # GPU 6, one of vllm-35b-4gpu-b's, was shared with another user's process on
 # 13 Nov 2026, so the thesis container uses four GPUs that were free.
 #
+# --security-opt systempaths=unconfined: the box's Docker (29.7, runc 1.4.3)
+# on its 5.4 kernel cannot start a newly created container, failing with
+# "can't mask dir /proc/acpi ... invalid argument". Containers created before
+# the upgrade store no masked /proc paths and start fine; this option creates
+# the thesis container the same way. It changes nothing vLLM sees.
+#
 # Fixing one container for all cells keeps wall time comparable between them.
 # The GPUs are A100-SXM4-40GB on one NVSwitch, so which four does not change
 # speed, only that they are not shared. run_night.sh waits until all four
@@ -35,6 +41,7 @@ docker create --name "$NAME" \
   -p 127.0.0.1:8000:8000 \
   -v /mnt/nas1/top010/models:/models \
   -e VLLM_ENGINE_READY_TIMEOUT_S=3600 \
+  --security-opt systempaths=unconfined \
   vllm/vllm-openai:v0.28.0 \
   /models/qwen3.5-35b-a3b \
   --served-model-name qwen3.5-35b-a3b \
