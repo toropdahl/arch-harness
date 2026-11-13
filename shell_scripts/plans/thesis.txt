@@ -20,8 +20,12 @@
 # Order (estimates on 4 GPUs; ~67 GPU-hours in all):
 #   1. single, LangGraph: trials 1-3 at 0, 8000, 16000          ~7 h
 #   2. the other preregistered arms, LangGraph: single_compact
-#      (0, 8000), multi_homogeneous and multi_fanout (0, 8000,
-#      16000); trials 1-3, a trial at a time                     ~40 h
+#      (0, 8000, 16000), multi_homogeneous and multi_fanout (0,
+#      8000, 16000); trials 1-3, a trial at a time               ~42 h
+#      single_compact at 16000 was added on 13 Nov, before any of its
+#      episodes: on the first night single overflowed in half its
+#      episodes at 16000, so the multi-agent arms there are also
+#      compared with a single agent that manages its own context.
 #   3. framework and domain at padding 0: SDK single and SDK
 #      multi_homogeneous; airline single and multi_homogeneous   ~8 h
 #   4. handoff, LAST: LangGraph and SDK multi_handoff at 0, 8000
@@ -47,6 +51,7 @@ t3 single pad16000|configs/thesis_retail.yaml --arms single --pad-tokens 16000 -
 #    cut-short schedule leaves every arm with the same trials)
 t1 single_compact pad0|configs/thesis_retail.yaml --arms single_compact --pad-tokens 0 --name-prefix thesis_t1_
 t1 single_compact pad8000|configs/thesis_retail.yaml --arms single_compact --pad-tokens 8000 --name-prefix thesis_t1_
+t1 single_compact pad16000|configs/thesis_retail.yaml --arms single_compact --pad-tokens 16000 --name-prefix thesis_t1_
 t1 multi_homogeneous pad0|configs/thesis_retail.yaml --arms multi_homogeneous --pad-tokens 0 --name-prefix thesis_t1_
 t1 multi_homogeneous pad8000|configs/thesis_retail.yaml --arms multi_homogeneous --pad-tokens 8000 --name-prefix thesis_t1_
 t1 multi_homogeneous pad16000|configs/thesis_retail.yaml --arms multi_homogeneous --pad-tokens 16000 --name-prefix thesis_t1_
@@ -55,6 +60,7 @@ t1 multi_fanout pad8000|configs/thesis_retail.yaml --arms multi_fanout --pad-tok
 t1 multi_fanout pad16000|configs/thesis_retail.yaml --arms multi_fanout --pad-tokens 16000 --name-prefix thesis_t1_
 t2 single_compact pad0|configs/thesis_retail.yaml --arms single_compact --pad-tokens 0 --name-prefix thesis_t2_
 t2 single_compact pad8000|configs/thesis_retail.yaml --arms single_compact --pad-tokens 8000 --name-prefix thesis_t2_
+t2 single_compact pad16000|configs/thesis_retail.yaml --arms single_compact --pad-tokens 16000 --name-prefix thesis_t2_
 t2 multi_homogeneous pad0|configs/thesis_retail.yaml --arms multi_homogeneous --pad-tokens 0 --name-prefix thesis_t2_
 t2 multi_homogeneous pad8000|configs/thesis_retail.yaml --arms multi_homogeneous --pad-tokens 8000 --name-prefix thesis_t2_
 t2 multi_homogeneous pad16000|configs/thesis_retail.yaml --arms multi_homogeneous --pad-tokens 16000 --name-prefix thesis_t2_
@@ -63,6 +69,7 @@ t2 multi_fanout pad8000|configs/thesis_retail.yaml --arms multi_fanout --pad-tok
 t2 multi_fanout pad16000|configs/thesis_retail.yaml --arms multi_fanout --pad-tokens 16000 --name-prefix thesis_t2_
 t3 single_compact pad0|configs/thesis_retail.yaml --arms single_compact --pad-tokens 0 --name-prefix thesis_t3_
 t3 single_compact pad8000|configs/thesis_retail.yaml --arms single_compact --pad-tokens 8000 --name-prefix thesis_t3_
+t3 single_compact pad16000|configs/thesis_retail.yaml --arms single_compact --pad-tokens 16000 --name-prefix thesis_t3_
 t3 multi_homogeneous pad0|configs/thesis_retail.yaml --arms multi_homogeneous --pad-tokens 0 --name-prefix thesis_t3_
 t3 multi_homogeneous pad8000|configs/thesis_retail.yaml --arms multi_homogeneous --pad-tokens 8000 --name-prefix thesis_t3_
 t3 multi_homogeneous pad16000|configs/thesis_retail.yaml --arms multi_homogeneous --pad-tokens 16000 --name-prefix thesis_t3_
