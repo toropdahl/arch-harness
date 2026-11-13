@@ -3,39 +3,55 @@
 # the plan as one scripts/sweep.py call (always with --resume), and stop the
 # container when the script exits for any reason.
 #
-#   bash shell_scripts/run_night.sh shell_scripts/plans/example.txt --until=09:00
-#   bash shell_scripts/run_night.sh <plan> --for=90 --step-max=75
+#   bash shell_scripts/run_night.sh shell_scripts/plans/thesis.txt --until=09:00
+#   bash shell_scripts/run_night.sh <plan> --for=90 --step-max=240
 #
 # A plan file has one step per line: a short name, '|', then the arguments
 # for scripts/sweep.py, config first. Blank lines and lines starting with #
 # are ignored:
 #
-#   t1 single|configs/vllm_small_localuser.yaml --arms single --pad-tokens 0 --name-prefix thesis_t1_
+#   t1 single|configs/thesis_retail.yaml --arms single --pad-tokens 0 --name-prefix thesis_t1_
 #
 # Options:
-#   --until=HH:MM   stop at that clock time (the next one, if it has passed
-#                   today; default 09:50). The running sweep gets SIGINT and
-#                   loses only the episodes in flight.
+#   --until=HH:MM   stop at that time; any `date -d` string works, e.g.
+#                   --until="2026-11-16 09:00" (default 09:50). The running
+#                   sweep gets SIGINT and loses only the episodes in flight.
 #   --for=MIN       stop after MIN minutes instead.
 #   --step-max=MIN  stop a single step after MIN minutes and go on to the
-#                   next. The agent model has no max_tokens, so a runaway
-#                   generation can hold the last episode of a run for hours;
-#                   without a cap one stalled step eats the rest of the night.
+#                   next: a backstop against an episode that hangs.
 #
 # Rerunning the same command resumes: every step skips the episodes it
 # already has, so only what a deadline or a step cap cut off runs again.
+# Exit status: 0 when every step of the plan is complete, 3 when it stopped
+# early (deadline or step cap; rerun to continue), 75 when vLLM or the
+# simulator stayed down, anything else when a step failed.
 #
-# Environment: VLLM_CONTAINER (default vllm-35b-4gpu-b, GPUs 2,3,5,6; GPU 0
-# belongs to someone else), MODEL (default qwen3.5-35b-a3b), KEEP_VLLM=1 to
-# leave the container running. A step whose config has no user_base_url uses
-# the gpt-4o user simulator and needs OPENAI_API_KEY (read from .env).
+# Unattended safety:
+#   - Before starting vLLM it waits until every GPU of the container has
+#     NEED_MIB free (default 31000; vLLM takes 0.75 of a 40 GB card), polling
+#     every 5 min until the deadline, so a GPU someone else holds delays the
+#     night instead of crashing it.
+#   - A run that stops because the endpoint is down (exit 75, runner.py:
+#     infrastructure failures are never scored) makes it restart the
+#     container and resume the step, up to MAX_RESTARTS (default 2) times.
+#
+# Environment: VLLM_CONTAINER (default vllm-35b-thesis, made by
+# shell_scripts/make_thesis_container.sh), MODEL (default qwen3.5-35b-a3b),
+# KEEP_VLLM=1 to leave the container running. A step whose config has no
+# user_base_url uses the gpt-4o user simulator and needs OPENAI_API_KEY (read
+# from .env).
 #
 # Run it inside tmux (tmux new -s night; detach with Ctrl-b d). Do not
 # git pull while it runs: bash reads the script as it goes.
 set -euo pipefail
+# The whole script is one function, read in full before it runs, so a git
+# pull that changes this file cannot affect a copy that is running.
+main() {
 
-VLLM_CONTAINER="${VLLM_CONTAINER:-vllm-35b-4gpu-b}"
+VLLM_CONTAINER="${VLLM_CONTAINER:-vllm-35b-thesis}"
 MODEL="${MODEL:-qwen3.5-35b-a3b}"
+NEED_MIB="${NEED_MIB:-31000}"
+MAX_RESTARTS="${MAX_RESTARTS:-2}"
 PLAN_FILE=
 UNTIL=
 FOR=
@@ -45,11 +61,11 @@ for a in "$@"; do
     --until=*) UNTIL="${a#--until=}" ;;
     --for=*) FOR="${a#--for=}" ;;
     --step-max=*) STEP_MAX="${a#--step-max=}" ;;
-    -*) sed -n '2,34p' "$0"; exit 2 ;;
+    -*) sed -n '2,46p' "$0"; exit 2 ;;
     *) PLAN_FILE="$a" ;;
   esac
 done
-[ -n "$PLAN_FILE" ] || { sed -n '2,34p' "$0"; exit 2; }
+[ -n "$PLAN_FILE" ] || { sed -n '2,46p' "$0"; exit 2; }
 [ -f "$PLAN_FILE" ] || { echo "no such plan file: $PLAN_FILE"; exit 2; }
 PLAN_FILE="$(cd "$(dirname "$PLAN_FILE")" && pwd)/$(basename "$PLAN_FILE")"
 for v in "$FOR" "$STEP_MAX"; do
@@ -70,8 +86,14 @@ if [ -n "$FOR" ]; then
   DEADLINE=$(( $(date +%s) + FOR * 60 ))
 else
   DEADLINE=$(date -d "$UNTIL" +%s 2>/dev/null) \
-    || { echo "--until: cannot parse '$UNTIL' (want HH:MM; needs GNU date)"; exit 2; }
-  [ "$DEADLINE" -gt "$(date +%s)" ] || DEADLINE=$((DEADLINE + 86400))
+    || { echo "--until: cannot parse '$UNTIL' (want HH:MM or a date -d string)"; exit 2; }
+  if [ "$DEADLINE" -le "$(date +%s)" ]; then
+    # a bare HH:MM that has passed today means tomorrow; a full date is over
+    case "$UNTIL" in
+      [0-9]:[0-9][0-9]|[0-9][0-9]:[0-9][0-9]) DEADLINE=$((DEADLINE + 86400)) ;;
+      *) echo "--until=$UNTIL has already passed"; exit 3 ;;
+    esac
+  fi
 fi
 
 # the gpt-4o user simulator needs the OpenAI key; the GPU one does not
@@ -83,13 +105,20 @@ for step in "${steps[@]}"; do
     echo "OPENAI_API_KEY is not set; $config uses the gpt-4o user simulator"; exit 1
   fi
 done
+docker inspect "$VLLM_CONTAINER" >/dev/null 2>&1 \
+  || { echo "no container $VLLM_CONTAINER (shell_scripts/make_thesis_container.sh)"; exit 2; }
 
 export PYTHONUNBUFFERED=1
 mkdir -p logs
 LOG="logs/night_$(date +%Y%m%dT%H%M%S).log"
+log() { echo "[$(date)] $*" | tee -a "$LOG"; }
 { echo "plan: $PLAN_FILE (${#steps[@]} steps)"
   echo "deadline: $(date -d "@$DEADLINE")${STEP_MAX:+, step cap $STEP_MAX min}"
-  echo "log: $LOG"; } | tee -a "$LOG"
+  echo "log: $LOG"
+  # the serving setup, for the record (methods chapter, reproducibility)
+  docker inspect -f 'container {{.Name}}: image {{.Config.Image}}, GPUs {{range .HostConfig.DeviceRequests}}{{.DeviceIDs}}{{end}}, args {{join .Config.Cmd " "}}' "$VLLM_CONTAINER"
+  echo "harness commit: $(git rev-parse --short HEAD 2>/dev/null)$(git diff --quiet 2>/dev/null || echo ' (uncommitted changes!)')"
+} | tee -a "$LOG"
 
 stop_vllm() {
   echo
@@ -97,43 +126,101 @@ stop_vllm() {
   docker stop "$VLLM_CONTAINER" >/dev/null && echo "[$(date)] vLLM stopped" \
     || echo "[$(date)] docker stop $VLLM_CONTAINER FAILED -- stop it by hand"
 }
-[ "${KEEP_VLLM:-0}" = 1 ] || trap stop_vllm EXIT
 
-echo "[$(date)] starting $VLLM_CONTAINER"
-docker start "$VLLM_CONTAINER" >/dev/null
-until curl -s localhost:8000/v1/models | grep -q "$MODEL"; do
-  if [ "$(docker inspect -f '{{.State.Running}}' "$VLLM_CONTAINER")" != true ]; then
-    echo "$VLLM_CONTAINER exited during startup; see: docker logs $VLLM_CONTAINER"
-    exit 1
-  fi
-  sleep 10
-done
-echo "[$(date)] vLLM serving $MODEL"
+# true once every GPU of the container has NEED_MIB free; false at the deadline
+wait_for_gpus() {
+  local ids short id free
+  ids=$(docker inspect -f '{{range .HostConfig.DeviceRequests}}{{join .DeviceIDs " "}}{{end}}' "$VLLM_CONTAINER")
+  [ -n "$ids" ] || return 0     # all GPUs: nothing specific to check
+  while :; do
+    short=""
+    for id in $ids; do
+      free=$(nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits -i "$id" | tr -d ' ')
+      [ "${free:-0}" -ge "$NEED_MIB" ] || short="$short GPU $id has ${free:-?} MiB free;"
+    done
+    [ -z "$short" ] && return 0
+    if [ $(( DEADLINE - $(date +%s) )) -le 300 ]; then
+      log "deadline reached while waiting for GPUs:$short"; return 1
+    fi
+    log "waiting for GPUs (need $NEED_MIB MiB each):$short checking again in 5 min"
+    sleep 300
+  done
+}
 
+# true once vLLM serves MODEL; false if the container exits or the deadline passes
+wait_for_vllm() {
+  until curl -s localhost:8000/v1/models | grep -q "$MODEL"; do
+    if [ "$(docker inspect -f '{{.State.Running}}' "$VLLM_CONTAINER")" != true ]; then
+      log "$VLLM_CONTAINER exited during startup; see: docker logs $VLLM_CONTAINER"
+      return 1
+    fi
+    [ "$(date +%s)" -lt "$DEADLINE" ] || { log "deadline reached while vLLM was starting"; return 1; }
+    sleep 10
+  done
+}
+
+if [ "$(docker inspect -f '{{.State.Running}}' "$VLLM_CONTAINER")" != true ]; then
+  wait_for_gpus || exit 3
+  [ "${KEEP_VLLM:-0}" = 1 ] || trap stop_vllm EXIT
+  log "starting $VLLM_CONTAINER"
+  docker start "$VLLM_CONTAINER" >/dev/null
+else
+  [ "${KEEP_VLLM:-0}" = 1 ] || trap stop_vllm EXIT
+  log "$VLLM_CONTAINER already running"
+fi
+wait_for_vllm || exit 75
+log "vLLM serving $MODEL"
+
+stopped_early=0
+infra_down=0
 for step in "${steps[@]}"; do
   name="${step%%|*}"; args="${step#*|}"
-  left=$(( DEADLINE - $(date +%s) ))
-  if [ "$left" -le 0 ]; then
-    echo "[$(date)] deadline reached; not starting $name" | tee -a "$LOG"; break
-  fi
-  limit=$left; capped=0
-  if [ -n "$STEP_MAX" ] && [ $(( STEP_MAX * 60 )) -lt "$left" ]; then
-    limit=$(( STEP_MAX * 60 )); capped=1
-  fi
-  echo "[$(date)] step $name: $args" | tee -a "$LOG"
-  rc=0
-  # --foreground keeps Ctrl-C working; at the deadline or the step cap the
-  # sweep gets SIGINT and loses only the episodes in flight
-  # shellcheck disable=SC2086  # args is a list of sweep.py arguments
-  timeout --foreground -s INT -k 120 "$limit" \
-    python3 scripts/sweep.py $args --resume 2>&1 | tee -a "$LOG" || rc=$?
-  if [ "$rc" = 124 ] || [ "$rc" = 137 ]; then
-    if [ "$capped" = 1 ] && [ "$(date +%s)" -lt "$DEADLINE" ]; then
-      echo "[$(date)] step cap of $STEP_MAX min reached during $name; moving on (a rerun resumes it)" | tee -a "$LOG"
-      continue
+  restarts=0
+  while :; do
+    left=$(( DEADLINE - $(date +%s) ))
+    if [ "$left" -le 0 ]; then
+      log "deadline reached; not starting $name"; stopped_early=1; break 2
     fi
-    echo "[$(date)] deadline reached during $name; rerun to resume" | tee -a "$LOG"; break
-  fi
-  [ "$rc" = 0 ] || exit "$rc"
-  echo "[$(date)] done: $name" | tee -a "$LOG"
+    limit=$left; capped=0
+    if [ -n "$STEP_MAX" ] && [ $(( STEP_MAX * 60 )) -lt "$left" ]; then
+      limit=$(( STEP_MAX * 60 )); capped=1
+    fi
+    log "step $name: $args"
+    rc=0
+    # --foreground keeps Ctrl-C working; at the deadline or the step cap the
+    # sweep gets SIGINT and loses only the episodes in flight
+    # shellcheck disable=SC2086  # args is a list of sweep.py arguments
+    timeout --foreground -s INT -k 120 "$limit" \
+      python3 scripts/sweep.py $args --resume 2>&1 | tee -a "$LOG" || rc=$?
+    if [ "$rc" = 124 ] || [ "$rc" = 137 ]; then
+      stopped_early=1
+      if [ "$capped" = 1 ] && [ "$(date +%s)" -lt "$DEADLINE" ]; then
+        log "step cap of $STEP_MAX min reached during $name; moving on (a rerun resumes it)"
+        continue 2
+      fi
+      log "deadline reached during $name; rerun to resume"; break 2
+    fi
+    # 75 = runner.INFRA_EXIT_CODE, passed on by sweep.py: the run stopped
+    # because vLLM or the simulator kept failing, not because of the arm
+    if [ "$rc" = 75 ]; then
+      if [ "$restarts" -lt "$MAX_RESTARTS" ]; then
+        restarts=$((restarts + 1))
+        log "endpoint down during $name: restarting $VLLM_CONTAINER (restart $restarts of $MAX_RESTARTS), then resuming"
+        docker restart "$VLLM_CONTAINER" >/dev/null || true
+        wait_for_vllm || { infra_down=1; break 2; }
+        continue
+      fi
+      log "endpoint still failing after $MAX_RESTARTS restarts; stopping"
+      infra_down=1; break 2
+    fi
+    [ "$rc" = 0 ] || exit "$rc"
+    log "done: $name"
+    break
+  done
 done
+
+if [ "$infra_down" = 1 ]; then exit 75; fi
+if [ "$stopped_early" = 1 ]; then log "stopped early; rerun the same command to resume"; exit 3; fi
+log "all ${#steps[@]} steps of the plan are complete"
+}
+main "$@"

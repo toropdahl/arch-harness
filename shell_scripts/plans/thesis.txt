@@ -1,0 +1,108 @@
+# THE THESIS RUNS (frozen 13 Nov 2026), in the order they run.
+#
+# Start the whole week with one command, inside tmux on the GPU box:
+#   tmux new -s thesis
+#   bash shell_scripts/run_schedule.sh shell_scripts/plans/thesis.txt \
+#     --step-max=240 \
+#     --window="now|2026-11-13 09:00" \
+#     --window="2026-11-13 22:00|2026-11-16 09:00" \
+#     --window="2026-11-16 22:00|2026-11-17 09:00" \
+#     --window="2026-11-17 22:00|2026-11-18 09:00" \
+#     --window="2026-11-18 22:00|2026-11-19 09:00"
+#   (detach: Ctrl-b d)
+# Nights 22:00-09:00, straight through the weekend; it stops when the plan is
+# complete. Every step resumes, so a rerun of the same command continues.
+#
+# Every cell: configs/thesis_retail.yaml or configs/thesis_airline.yaml, the
+# vllm-35b-thesis container (4 GPUs), 115 retail or 50 airline tasks, one
+# trial per step; results in results/thesis_t<trial>_...
+#
+# Order (estimates on 4 GPUs; ~67 GPU-hours in all):
+#   1. single, LangGraph: trials 1-3 at 0, 8000, 16000          ~7 h
+#   2. the other preregistered arms, LangGraph: single_compact
+#      (0, 8000), multi_homogeneous and multi_fanout (0, 8000,
+#      16000); trials 1-3, a trial at a time                     ~40 h
+#   3. framework and domain at padding 0: SDK single and SDK
+#      multi_homogeneous; airline single and multi_homogeneous   ~8 h
+#   4. handoff, LAST: LangGraph and SDK multi_handoff at 0, 8000
+#      and 16000, airline multi_handoff at 0                     ~11 h
+# Blocks 1-3 do not change. Block 4 comes last so the handoff arm can still
+# change: anything committed and pulled before the schedule reaches block 4
+# (expected around Sunday night) goes into every handoff cell. Pull only
+# between windows, never while a window runs.
+
+
+# 1. single
+t1 single pad0|configs/thesis_retail.yaml --arms single --pad-tokens 0 --name-prefix thesis_t1_
+t1 single pad8000|configs/thesis_retail.yaml --arms single --pad-tokens 8000 --name-prefix thesis_t1_
+t1 single pad16000|configs/thesis_retail.yaml --arms single --pad-tokens 16000 --name-prefix thesis_t1_
+t2 single pad0|configs/thesis_retail.yaml --arms single --pad-tokens 0 --name-prefix thesis_t2_
+t2 single pad8000|configs/thesis_retail.yaml --arms single --pad-tokens 8000 --name-prefix thesis_t2_
+t2 single pad16000|configs/thesis_retail.yaml --arms single --pad-tokens 16000 --name-prefix thesis_t2_
+t3 single pad0|configs/thesis_retail.yaml --arms single --pad-tokens 0 --name-prefix thesis_t3_
+t3 single pad8000|configs/thesis_retail.yaml --arms single --pad-tokens 8000 --name-prefix thesis_t3_
+t3 single pad16000|configs/thesis_retail.yaml --arms single --pad-tokens 16000 --name-prefix thesis_t3_
+
+# 2. single_compact, multi_homogeneous, multi_fanout (a trial at a time, so a
+#    cut-short schedule leaves every arm with the same trials)
+t1 single_compact pad0|configs/thesis_retail.yaml --arms single_compact --pad-tokens 0 --name-prefix thesis_t1_
+t1 single_compact pad8000|configs/thesis_retail.yaml --arms single_compact --pad-tokens 8000 --name-prefix thesis_t1_
+t1 multi_homogeneous pad0|configs/thesis_retail.yaml --arms multi_homogeneous --pad-tokens 0 --name-prefix thesis_t1_
+t1 multi_homogeneous pad8000|configs/thesis_retail.yaml --arms multi_homogeneous --pad-tokens 8000 --name-prefix thesis_t1_
+t1 multi_homogeneous pad16000|configs/thesis_retail.yaml --arms multi_homogeneous --pad-tokens 16000 --name-prefix thesis_t1_
+t1 multi_fanout pad0|configs/thesis_retail.yaml --arms multi_fanout --pad-tokens 0 --name-prefix thesis_t1_
+t1 multi_fanout pad8000|configs/thesis_retail.yaml --arms multi_fanout --pad-tokens 8000 --name-prefix thesis_t1_
+t1 multi_fanout pad16000|configs/thesis_retail.yaml --arms multi_fanout --pad-tokens 16000 --name-prefix thesis_t1_
+t2 single_compact pad0|configs/thesis_retail.yaml --arms single_compact --pad-tokens 0 --name-prefix thesis_t2_
+t2 single_compact pad8000|configs/thesis_retail.yaml --arms single_compact --pad-tokens 8000 --name-prefix thesis_t2_
+t2 multi_homogeneous pad0|configs/thesis_retail.yaml --arms multi_homogeneous --pad-tokens 0 --name-prefix thesis_t2_
+t2 multi_homogeneous pad8000|configs/thesis_retail.yaml --arms multi_homogeneous --pad-tokens 8000 --name-prefix thesis_t2_
+t2 multi_homogeneous pad16000|configs/thesis_retail.yaml --arms multi_homogeneous --pad-tokens 16000 --name-prefix thesis_t2_
+t2 multi_fanout pad0|configs/thesis_retail.yaml --arms multi_fanout --pad-tokens 0 --name-prefix thesis_t2_
+t2 multi_fanout pad8000|configs/thesis_retail.yaml --arms multi_fanout --pad-tokens 8000 --name-prefix thesis_t2_
+t2 multi_fanout pad16000|configs/thesis_retail.yaml --arms multi_fanout --pad-tokens 16000 --name-prefix thesis_t2_
+t3 single_compact pad0|configs/thesis_retail.yaml --arms single_compact --pad-tokens 0 --name-prefix thesis_t3_
+t3 single_compact pad8000|configs/thesis_retail.yaml --arms single_compact --pad-tokens 8000 --name-prefix thesis_t3_
+t3 multi_homogeneous pad0|configs/thesis_retail.yaml --arms multi_homogeneous --pad-tokens 0 --name-prefix thesis_t3_
+t3 multi_homogeneous pad8000|configs/thesis_retail.yaml --arms multi_homogeneous --pad-tokens 8000 --name-prefix thesis_t3_
+t3 multi_homogeneous pad16000|configs/thesis_retail.yaml --arms multi_homogeneous --pad-tokens 16000 --name-prefix thesis_t3_
+t3 multi_fanout pad0|configs/thesis_retail.yaml --arms multi_fanout --pad-tokens 0 --name-prefix thesis_t3_
+t3 multi_fanout pad8000|configs/thesis_retail.yaml --arms multi_fanout --pad-tokens 8000 --name-prefix thesis_t3_
+t3 multi_fanout pad16000|configs/thesis_retail.yaml --arms multi_fanout --pad-tokens 16000 --name-prefix thesis_t3_
+
+# 3. framework (OpenAI Agents SDK) and domain (airline), padding 0
+t1 sdk single pad0|configs/thesis_retail.yaml --frameworks openai_sdk --arms single --pad-tokens 0 --name-prefix thesis_t1_
+t1 sdk multi_homogeneous pad0|configs/thesis_retail.yaml --frameworks openai_sdk --arms multi_homogeneous --pad-tokens 0 --name-prefix thesis_t1_
+t1 airline single pad0|configs/thesis_airline.yaml --arms single --pad-tokens 0 --name-prefix thesis_t1_
+t1 airline multi_homogeneous pad0|configs/thesis_airline.yaml --arms multi_homogeneous --pad-tokens 0 --name-prefix thesis_t1_
+t2 sdk single pad0|configs/thesis_retail.yaml --frameworks openai_sdk --arms single --pad-tokens 0 --name-prefix thesis_t2_
+t2 sdk multi_homogeneous pad0|configs/thesis_retail.yaml --frameworks openai_sdk --arms multi_homogeneous --pad-tokens 0 --name-prefix thesis_t2_
+t2 airline single pad0|configs/thesis_airline.yaml --arms single --pad-tokens 0 --name-prefix thesis_t2_
+t2 airline multi_homogeneous pad0|configs/thesis_airline.yaml --arms multi_homogeneous --pad-tokens 0 --name-prefix thesis_t2_
+t3 sdk single pad0|configs/thesis_retail.yaml --frameworks openai_sdk --arms single --pad-tokens 0 --name-prefix thesis_t3_
+t3 sdk multi_homogeneous pad0|configs/thesis_retail.yaml --frameworks openai_sdk --arms multi_homogeneous --pad-tokens 0 --name-prefix thesis_t3_
+t3 airline single pad0|configs/thesis_airline.yaml --arms single --pad-tokens 0 --name-prefix thesis_t3_
+t3 airline multi_homogeneous pad0|configs/thesis_airline.yaml --arms multi_homogeneous --pad-tokens 0 --name-prefix thesis_t3_
+
+# 4. handoff (last)
+t1 langgraph handoff pad0|configs/thesis_retail.yaml --arms multi_handoff --pad-tokens 0 --name-prefix thesis_t1_
+t1 langgraph handoff pad8000|configs/thesis_retail.yaml --arms multi_handoff --pad-tokens 8000 --name-prefix thesis_t1_
+t1 langgraph handoff pad16000|configs/thesis_retail.yaml --arms multi_handoff --pad-tokens 16000 --name-prefix thesis_t1_
+t1 sdk handoff pad0|configs/thesis_retail.yaml --frameworks openai_sdk --arms multi_handoff --pad-tokens 0 --name-prefix thesis_t1_
+t1 sdk handoff pad8000|configs/thesis_retail.yaml --frameworks openai_sdk --arms multi_handoff --pad-tokens 8000 --name-prefix thesis_t1_
+t1 sdk handoff pad16000|configs/thesis_retail.yaml --frameworks openai_sdk --arms multi_handoff --pad-tokens 16000 --name-prefix thesis_t1_
+t1 airline handoff pad0|configs/thesis_airline.yaml --arms multi_handoff --pad-tokens 0 --name-prefix thesis_t1_
+t2 langgraph handoff pad0|configs/thesis_retail.yaml --arms multi_handoff --pad-tokens 0 --name-prefix thesis_t2_
+t2 langgraph handoff pad8000|configs/thesis_retail.yaml --arms multi_handoff --pad-tokens 8000 --name-prefix thesis_t2_
+t2 langgraph handoff pad16000|configs/thesis_retail.yaml --arms multi_handoff --pad-tokens 16000 --name-prefix thesis_t2_
+t2 sdk handoff pad0|configs/thesis_retail.yaml --frameworks openai_sdk --arms multi_handoff --pad-tokens 0 --name-prefix thesis_t2_
+t2 sdk handoff pad8000|configs/thesis_retail.yaml --frameworks openai_sdk --arms multi_handoff --pad-tokens 8000 --name-prefix thesis_t2_
+t2 sdk handoff pad16000|configs/thesis_retail.yaml --frameworks openai_sdk --arms multi_handoff --pad-tokens 16000 --name-prefix thesis_t2_
+t2 airline handoff pad0|configs/thesis_airline.yaml --arms multi_handoff --pad-tokens 0 --name-prefix thesis_t2_
+t3 langgraph handoff pad0|configs/thesis_retail.yaml --arms multi_handoff --pad-tokens 0 --name-prefix thesis_t3_
+t3 langgraph handoff pad8000|configs/thesis_retail.yaml --arms multi_handoff --pad-tokens 8000 --name-prefix thesis_t3_
+t3 langgraph handoff pad16000|configs/thesis_retail.yaml --arms multi_handoff --pad-tokens 16000 --name-prefix thesis_t3_
+t3 sdk handoff pad0|configs/thesis_retail.yaml --frameworks openai_sdk --arms multi_handoff --pad-tokens 0 --name-prefix thesis_t3_
+t3 sdk handoff pad8000|configs/thesis_retail.yaml --frameworks openai_sdk --arms multi_handoff --pad-tokens 8000 --name-prefix thesis_t3_
+t3 sdk handoff pad16000|configs/thesis_retail.yaml --frameworks openai_sdk --arms multi_handoff --pad-tokens 16000 --name-prefix thesis_t3_
+t3 airline handoff pad0|configs/thesis_airline.yaml --arms multi_handoff --pad-tokens 0 --name-prefix thesis_t3_
