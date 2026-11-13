@@ -105,8 +105,12 @@ def main() -> None:
     for (fw, arm, lvl), cmd in zip(jobs, cmds):
         tag = "" if lvl is None else f" pad_tokens={lvl}"
         print(f"\n=== {fw}/{arm}{tag}")
-        if subprocess.run(cmd).returncode != 0:
-            sys.exit(f"arm {fw}/{arm}{tag} failed")
+        rc = subprocess.run(cmd).returncode
+        if rc != 0:
+            # pass run.py's code on: 75 (runner.INFRA_EXIT_CODE) tells
+            # shell_scripts/run_night.sh the endpoint is down, not the arm
+            print(f"arm {fw}/{arm}{tag} failed (exit {rc})", file=sys.stderr)
+            sys.exit(rc)
 
 
 if __name__ == "__main__":

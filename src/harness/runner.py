@@ -9,6 +9,16 @@ at a time, and writes:
 
 Episodes are independent; a crash in one is recorded as reward 0 with
 terminated_by=agent_error and the run continues.
+
+Except when the crash is the infrastructure's, not the agent's (is_infra_
+failure): vLLM or the user simulator unreachable, timing out, failing with a
+server error, rate-limiting, or refusing the key. Such an episode says
+nothing about the architecture, so it goes to episodes_infra.jsonl instead of
+episodes.jsonl: no analysis reads it, and --resume runs the task again. After
+INFRA_ABORT_AFTER of them in a row the run stops (exit code
+INFRA_EXIT_CODE), because the endpoint is down and every further episode
+would fail the same way; shell_scripts/run_night.sh then restarts vLLM and
+resumes.
 """
 
 from __future__ import annotations
@@ -33,6 +43,35 @@ from .tau_adapter import TauSession
 from .user_sim import configure_user_simulator
 
 
+# Exception names and messages, lowercased, that mean the serving side failed:
+# the openai/httpx/litellm connection, timeout, 5xx, auth and quota errors,
+# and vLLM's own engine failure. Context overflow (a 400 for a prompt too long)
+# is deliberately not here: it is an outcome of the context-load manipulation,
+# scored as context_overflow (TauSession.CONTEXT_OVERFLOW_MARKERS).
+INFRA_MARKERS = (
+    "apiconnectionerror", "apitimeouterror", "connecterror", "connecttimeout",
+    "readtimeout", "litellm.timeout", "request timed out",
+    "remoteprotocolerror", "connection refused",
+    "connection reset", "server disconnected", "internalservererror",
+    "serviceunavailable", "badgatewayerror", "error code: 500",
+    "error code: 502", "error code: 503", "error code: 504",
+    "enginedeaderror", "authenticationerror", "permissiondeniederror",
+    "insufficient_quota",
+)
+INFRA_ABORT_AFTER = 3     # consecutive infrastructure failures before stopping
+INFRA_EXIT_CODE = 75      # EX_TEMPFAIL: try again once the endpoint is back
+
+
+def is_infra_failure(record: dict) -> bool:
+    """True when an episode failed because of the infrastructure rather than
+    the agent: a rate limit, or an error that names a connection, timeout,
+    server, auth or quota failure."""
+    if record.get("terminated_by") == "rate_limited":
+        return True
+    error = (record.get("error") or "").lower()
+    return bool(error) and any(m in error for m in INFRA_MARKERS)
+
+
 def run(cfg: RunConfig) -> Path:
     out = Path(cfg.results_dir) / cfg.run_name
     out.mkdir(parents=True, exist_ok=True)
@@ -42,6 +81,9 @@ def run(cfg: RunConfig) -> Path:
     run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     snapshot = dataclasses.asdict(cfg)
     snapshot["_run_id"] = run_id
+    # the code this execution ran: the plan's later steps may run newer code
+    # than its earlier ones (e.g. a handoff change pulled mid-schedule)
+    snapshot["_git_commit"] = _git_commit()
     (out / "config.yaml").write_text(yaml.safe_dump(snapshot, sort_keys=False))
     # before any env is constructed: tau-bench's simulator makes its first
     # request inside get_env
@@ -61,15 +103,49 @@ def run(cfg: RunConfig) -> Path:
             for task in cfg.task_indices]
     results: list[dict] = []
     lock = threading.Lock()
+    # infrastructure failures: logged apart, never scored (is_infra_failure)
+    infra = {"streak": 0, "total": 0}
+    abort = threading.Event()
 
-    with episodes_path.open("a") as f:
-        def play(job: tuple[int, int]) -> dict:
+    with episodes_path.open("a") as f, \
+            (out / "episodes_infra.jsonl").open("a") as f_infra:
+        def play(job: tuple[int, int]) -> dict | None:
+            if abort.is_set():
+                return None
             trial, task_index = job
-            record = _run_episode(cfg, solver, task_index, trial)
+            try:
+                record = _run_episode(cfg, solver, task_index, trial)
+            except Exception:
+                # the episode could not even start (building the environment,
+                # where the simulator writes its opening message)
+                error = traceback.format_exc()
+                record = {"run_name": cfg.run_name, "task_index": task_index,
+                          "trial": trial, "terminated_by": "start_failed",
+                          "error": error}
+                if not is_infra_failure(record):
+                    raise
             record["run_id"] = run_id
+            if is_infra_failure(record):
+                with lock:
+                    f_infra.write(json.dumps(record) + "\n")
+                    f_infra.flush()
+                    infra["total"] += 1
+                    infra["streak"] += 1
+                    print(f"[{cfg.run_name}] infrastructure failure, not "
+                          f"scored (rerun on --resume): trial={trial} "
+                          f"task={task_index}\n    "
+                          f"{_error_cause(record['error'])}")
+                    if (infra["streak"] >= INFRA_ABORT_AFTER
+                            and not abort.is_set()):
+                        abort.set()
+                        print(f"!!  [{cfg.run_name}] {infra['streak']} "
+                              f"infrastructure failures in a row: stopping "
+                              f"this run (the endpoint looks down)")
+                return None
             # one writer at a time: episodes run concurrently but the JSONL and
             # the progress line must stay intact
             with lock:
+                infra["streak"] = 0
                 f.write(json.dumps(record) + "\n")
                 f.flush()
                 results.append(record)
@@ -92,6 +168,16 @@ def run(cfg: RunConfig) -> Path:
         else:
             for job in jobs:
                 play(job)
+
+    if infra["total"]:
+        print(f"[{cfg.run_name}] {infra['total']} infrastructure failure(s) "
+              f"logged to episodes_infra.jsonl, not scored; --resume reruns "
+              f"them")
+    if not results:
+        print(f"[{cfg.run_name}] no scored episodes in this execution")
+        if abort.is_set():
+            raise SystemExit(INFRA_EXIT_CODE)
+        return out
 
     # episodes finish out of order under concurrency; the summary does not care
     # but a readable results list does
@@ -124,7 +210,27 @@ def run(cfg: RunConfig) -> Path:
     with (out / "summaries.jsonl").open("a") as f:
         f.write(json.dumps(summary) + "\n")
     print(json.dumps(summary, indent=2))
+    if abort.is_set():
+        raise SystemExit(INFRA_EXIT_CODE)
     return out
+
+
+def _git_commit() -> str | None:
+    """HEAD of the harness checkout, with "+dirty" when files differ from it;
+    None outside a git checkout."""
+    import subprocess
+    root = Path(__file__).resolve().parents[2]
+    try:
+        head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=root,
+                              capture_output=True, text=True, timeout=10)
+        if head.returncode != 0:
+            return None
+        dirty = subprocess.run(["git", "status", "--porcelain",
+                                "--untracked-files=no"], cwd=root,
+                               capture_output=True, text=True, timeout=10)
+        return head.stdout.strip() + ("+dirty" if dirty.stdout.strip() else "")
+    except (OSError, subprocess.SubprocessError):
+        return None
 
 
 def _run_episode(cfg: RunConfig, solver, task_index: int, trial: int) -> dict:

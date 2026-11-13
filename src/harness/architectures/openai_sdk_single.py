@@ -50,6 +50,19 @@ def make_metered_client(spec, meter: ServingMeter) -> AsyncOpenAI:
     return AsyncOpenAI(**kwargs)
 
 
+def model_settings(spec) -> ModelSettings:
+    """The spec's sampling settings for an SDK agent, sent only when set, as
+    make_metered_llm does for LangGraph. Until 13 Nov 2026 only temperature
+    was passed, so a max_tokens in the config would have capped the LangGraph
+    arms and not the SDK ones."""
+    kwargs: dict = {}
+    if spec.temperature is not None:
+        kwargs["temperature"] = spec.temperature
+    if spec.max_tokens is not None:
+        kwargs["max_tokens"] = spec.max_tokens
+    return ModelSettings(**kwargs)
+
+
 def _make_tools(session: TauSession,
                 tools_info: list[dict] | None = None) -> list[FunctionTool]:
     """Shims for the given tool schemas (default: all of the domain's).
@@ -92,8 +105,7 @@ async def _solve_async(session: TauSession, cfg: RunConfig,
         instructions=SYSTEM_PROMPT.format(wiki=session.wiki),
         tools=_make_tools(session),
         model=model,
-        model_settings=(ModelSettings(temperature=spec.temperature)
-                        if spec.temperature is not None else ModelSettings()),
+        model_settings=model_settings(spec),
     )
     run_config = SDKRunConfig(tracing_disabled=True)
 

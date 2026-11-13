@@ -36,7 +36,7 @@ from agents import (
 from agents.exceptions import MaxTurnsExceeded
 from agents.models.openai_chatcompletions import OpenAIChatCompletionsModel
 from . import register, sdk_max_turns, worker_max_turns_sdk
-from .openai_sdk_single import _make_tools, make_metered_client
+from .openai_sdk_single import _make_tools, make_metered_client, model_settings
 from ..config import RunConfig
 from ..metrics import ServingMeter
 from ..tau_adapter import TauSession
@@ -80,9 +80,7 @@ def _make_model(cfg: RunConfig, role: str,
 
 
 def _settings(cfg: RunConfig, role: str) -> ModelSettings:
-    spec = cfg.models.get(role, cfg.models["agent"])
-    return (ModelSettings(temperature=spec.temperature)
-            if spec.temperature is not None else ModelSettings())
+    return model_settings(cfg.models.get(role, cfg.models["agent"]))
 
 
 def _make_worker_agent(role: str, session: TauSession,

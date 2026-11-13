@@ -58,6 +58,18 @@ python scripts/sweep.py configs/retail_test.yaml --trials 3 --dry-run
 Output per run in `results/<run_name>/`: `config.yaml` (snapshot),
 `episodes.jsonl` (reward, termination reason, per-call tokens and latency,
 full trajectory), `summary.json` (success rate, mean cost, latency).
+Episodes that failed because vLLM or the user simulator did (connection,
+timeout, server error) go to `episodes_infra.jsonl` instead, are never
+scored, and are rerun by `--resume`.
+
+## Thesis runs
+
+Every thesis cell is listed, in run order, in `shell_scripts/plans/thesis.txt`
+and uses `configs/thesis_retail.yaml` or `configs/thesis_airline.yaml` and
+the `vllm-35b-thesis` container (`shell_scripts/make_thesis_container.sh`).
+`shell_scripts/run_schedule.sh` runs the plan over a list of time windows from
+one command (the plan file's header has it); `shell_scripts/run_night.sh` runs
+one window.
 
 ## Layout
 
