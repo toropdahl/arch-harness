@@ -1,0 +1,68 @@
+# THE REASONING ABLATION (17 Nov 2026), in the order it runs.
+# Design and predictions: notes/2026-11-17-reasoning-ablation.md.
+#
+# Before the night, by hand on the GPU box (about 5 minutes; KEEP_VLLM leaves
+# the container up for the schedule):
+#   KEEP_VLLM=1 bash shell_scripts/run_night.sh shell_scripts/plans/reasoning_smoke.txt --for=30
+#   .venv/bin/python scripts/tools/analyze_reasoning.py --prefix reason_smoke_
+# Every smoke episode must end user_stop or terminal_tool, not agent_error: an
+# agent_error in the _rkeep runs means vLLM refused the `reasoning` field.
+#
+# Then, inside tmux:
+#   tmux new -s reasoning
+#   bash shell_scripts/run_schedule.sh shell_scripts/plans/reasoning.txt \
+#     --step-max=240 \
+#     --window="now|2026-11-18 09:00" \
+#     --window="2026-11-18 22:00|2026-11-19 09:00"
+#   (detach: Ctrl-b d)
+#
+# Every cell: configs/thesis_retail.yaml and the vllm-35b-thesis container,
+# unchanged from the thesis plan, 115 retail tasks, one trial per step;
+# results in results/reason_t<trial>_..._rkeep | _rdrop | _nudge. The cells
+# they are compared with already exist as results/thesis_t<trial>_...
+#
+# Order (estimates on 4 GPUs, from the thesis cells' time per episode):
+#   1. framework x reasoning at padding 0: SDK with thinking dropped,
+#      LangGraph with thinking kept; single and multi_homogeneous   ~4 h
+#   2. LangGraph as in the thesis plus the empty-message nudge       ~2 h
+#   3. LangGraph with thinking kept, the load arms: multi_fanout at
+#      0, then multi_fanout, single_compact and single at 16000    ~11 h
+# Blocks 1 and 2 fit the first night. Block 3 starts in it and finishes in
+# the second window; drop its lines if block 1 shows no effect.
+
+
+# 1. framework x reasoning, padding 0 (a trial at a time)
+t1 sdk drop single|configs/thesis_retail.yaml --frameworks openai_sdk --arms single --pad-tokens 0 --reasoning drop --name-prefix reason_t1_
+t1 sdk drop multi_homogeneous|configs/thesis_retail.yaml --frameworks openai_sdk --arms multi_homogeneous --pad-tokens 0 --reasoning drop --name-prefix reason_t1_
+t1 langgraph keep single|configs/thesis_retail.yaml --arms single --pad-tokens 0 --reasoning keep --name-prefix reason_t1_
+t1 langgraph keep multi_homogeneous|configs/thesis_retail.yaml --arms multi_homogeneous --pad-tokens 0 --reasoning keep --name-prefix reason_t1_
+t2 sdk drop single|configs/thesis_retail.yaml --frameworks openai_sdk --arms single --pad-tokens 0 --reasoning drop --name-prefix reason_t2_
+t2 sdk drop multi_homogeneous|configs/thesis_retail.yaml --frameworks openai_sdk --arms multi_homogeneous --pad-tokens 0 --reasoning drop --name-prefix reason_t2_
+t2 langgraph keep single|configs/thesis_retail.yaml --arms single --pad-tokens 0 --reasoning keep --name-prefix reason_t2_
+t2 langgraph keep multi_homogeneous|configs/thesis_retail.yaml --arms multi_homogeneous --pad-tokens 0 --reasoning keep --name-prefix reason_t2_
+t3 sdk drop single|configs/thesis_retail.yaml --frameworks openai_sdk --arms single --pad-tokens 0 --reasoning drop --name-prefix reason_t3_
+t3 sdk drop multi_homogeneous|configs/thesis_retail.yaml --frameworks openai_sdk --arms multi_homogeneous --pad-tokens 0 --reasoning drop --name-prefix reason_t3_
+t3 langgraph keep single|configs/thesis_retail.yaml --arms single --pad-tokens 0 --reasoning keep --name-prefix reason_t3_
+t3 langgraph keep multi_homogeneous|configs/thesis_retail.yaml --arms multi_homogeneous --pad-tokens 0 --reasoning keep --name-prefix reason_t3_
+
+# 2. the empty-message nudge, LangGraph, thinking dropped as in the thesis
+t1 langgraph nudge single|configs/thesis_retail.yaml --arms single --pad-tokens 0 --nudge-empty --name-prefix reason_t1_
+t1 langgraph nudge multi_homogeneous|configs/thesis_retail.yaml --arms multi_homogeneous --pad-tokens 0 --nudge-empty --name-prefix reason_t1_
+t2 langgraph nudge single|configs/thesis_retail.yaml --arms single --pad-tokens 0 --nudge-empty --name-prefix reason_t2_
+t2 langgraph nudge multi_homogeneous|configs/thesis_retail.yaml --arms multi_homogeneous --pad-tokens 0 --nudge-empty --name-prefix reason_t2_
+t3 langgraph nudge single|configs/thesis_retail.yaml --arms single --pad-tokens 0 --nudge-empty --name-prefix reason_t3_
+t3 langgraph nudge multi_homogeneous|configs/thesis_retail.yaml --arms multi_homogeneous --pad-tokens 0 --nudge-empty --name-prefix reason_t3_
+
+# 3. thinking kept, the load arms (LangGraph)
+t1 langgraph keep multi_fanout pad0|configs/thesis_retail.yaml --arms multi_fanout --pad-tokens 0 --reasoning keep --name-prefix reason_t1_
+t2 langgraph keep multi_fanout pad0|configs/thesis_retail.yaml --arms multi_fanout --pad-tokens 0 --reasoning keep --name-prefix reason_t2_
+t3 langgraph keep multi_fanout pad0|configs/thesis_retail.yaml --arms multi_fanout --pad-tokens 0 --reasoning keep --name-prefix reason_t3_
+t1 langgraph keep multi_fanout pad16000|configs/thesis_retail.yaml --arms multi_fanout --pad-tokens 16000 --reasoning keep --name-prefix reason_t1_
+t1 langgraph keep single_compact pad16000|configs/thesis_retail.yaml --arms single_compact --pad-tokens 16000 --reasoning keep --name-prefix reason_t1_
+t1 langgraph keep single pad16000|configs/thesis_retail.yaml --arms single --pad-tokens 16000 --reasoning keep --name-prefix reason_t1_
+t2 langgraph keep multi_fanout pad16000|configs/thesis_retail.yaml --arms multi_fanout --pad-tokens 16000 --reasoning keep --name-prefix reason_t2_
+t2 langgraph keep single_compact pad16000|configs/thesis_retail.yaml --arms single_compact --pad-tokens 16000 --reasoning keep --name-prefix reason_t2_
+t2 langgraph keep single pad16000|configs/thesis_retail.yaml --arms single --pad-tokens 16000 --reasoning keep --name-prefix reason_t2_
+t3 langgraph keep multi_fanout pad16000|configs/thesis_retail.yaml --arms multi_fanout --pad-tokens 16000 --reasoning keep --name-prefix reason_t3_
+t3 langgraph keep single_compact pad16000|configs/thesis_retail.yaml --arms single_compact --pad-tokens 16000 --reasoning keep --name-prefix reason_t3_
+t3 langgraph keep single pad16000|configs/thesis_retail.yaml --arms single --pad-tokens 16000 --reasoning keep --name-prefix reason_t3_

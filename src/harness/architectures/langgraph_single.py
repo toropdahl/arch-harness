@@ -17,7 +17,7 @@ from __future__ import annotations
 import json
 
 from langchain.agents import create_agent
-from langchain_core.messages import HumanMessage
+from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.tools import StructuredTool
 from langchain_openai import ChatOpenAI
 
@@ -32,10 +32,64 @@ SYSTEM_PROMPT = (
     "facts you have verified with tools. When you have nothing further to "
     "do, reply to the user in plain text.\n\n# Domain policy\n\n{wiki}")
 
-def make_metered_llm(spec, meter: ServingMeter) -> ChatOpenAI:
+# Where a served model's thinking arrives on a chat-completions message: vLLM
+# v0.28 uses `reasoning`, older servers and DeepSeek `reasoning_content`.
+REASONING_FIELDS = ("reasoning", "reasoning_content")
+_REASONING_KEY = "harness_reasoning"
+
+
+class ReasoningChatOpenAI(ChatOpenAI):
+    """ChatOpenAI that sends the model's thinking back with later requests.
+
+    ChatOpenAI reads only the reply from a response, so an agent built on it
+    never sees its own earlier thinking. The Agents SDK does send it back:
+    each assistant message in a later request carries the `reasoning` field
+    the server returned with it. This subclass does the same, so the two
+    frameworks can show the model the same history (RunConfig.reasoning).
+
+    The thinking is kept on the AIMessage (additional_kwargs) and put back on
+    that message's dict, under the field name it arrived in. What the model
+    then sees of it is the chat template's decision, as it is for the SDK.
+    """
+
+    def _create_chat_result(self, response, generation_info=None):
+        result = super()._create_chat_result(response, generation_info)
+        raw = (response if isinstance(response, dict)
+               else response.model_dump(
+                   exclude={"choices": {"__all__": {"message": {"parsed"}}}},
+                   warnings=False))
+        for gen, choice in zip(result.generations, raw.get("choices") or []):
+            message = choice.get("message") or {}
+            for name in REASONING_FIELDS:
+                if message.get(name):
+                    gen.message.additional_kwargs[_REASONING_KEY] = {
+                        "field": name, "text": message[name]}
+                    break
+        return result
+
+    def _get_request_payload(self, input_, *, stop=None, **kwargs):
+        payload = super()._get_request_payload(input_, stop=stop, **kwargs)
+        messages = self._convert_input(input_).to_messages()
+        dicts = payload.get("messages")
+        # one dict per message, in order; anything else is not the
+        # chat-completions payload and is left alone
+        if dicts is not None and len(dicts) == len(messages):
+            for message, as_dict in zip(messages, dicts):
+                kept = (isinstance(message, AIMessage)
+                        and message.additional_kwargs.get(_REASONING_KEY))
+                if kept:
+                    as_dict[kept["field"]] = kept["text"]
+        return payload
+
+
+def make_metered_llm(spec, meter: ServingMeter,
+                     reasoning: str = "default") -> ChatOpenAI:
     """ChatOpenAI on the spec's endpoint with metered HTTP clients.
     temperature/max_tokens are only sent when set: some models (e.g. newer
-    OpenAI families) reject non-default temperatures."""
+    OpenAI families) reject non-default temperatures.
+
+    reasoning "keep" returns a ReasoningChatOpenAI; "default" and "drop" are
+    the plain class, which drops the model's thinking by itself."""
     kwargs: dict = dict(
         model=spec.name,
         base_url=spec.base_url,
@@ -50,7 +104,8 @@ def make_metered_llm(spec, meter: ServingMeter) -> ChatOpenAI:
         kwargs["max_tokens"] = spec.max_tokens
     if spec.request_timeout is not None:
         kwargs["timeout"] = spec.request_timeout
-    return ChatOpenAI(**kwargs)
+    cls = ReasoningChatOpenAI if reasoning == "keep" else ChatOpenAI
+    return cls(**kwargs)
 
 
 def _make_tools(session: TauSession,
@@ -86,6 +141,38 @@ def final_text(messages: list) -> str:
     """
     content = messages[-1].content
     return content if isinstance(content, str) else json.dumps(content)
+
+
+# RunConfig.nudge_empty. With thinking on and dropped from the history, the
+# model sometimes thinks and then writes nothing: 16-32% of lookup reports and
+# about 3% of customer replies in the LangGraph thesis cells were the empty
+# string, against none in any SDK cell. Running the same request again would
+# give the same answer at temperature 0, so the agent is told what happened.
+EMPTY_NUDGE = ("[Your last message was empty, so nothing was sent. Write "
+               "your reply now.]")
+MAX_EMPTY_NUDGES = 2
+
+
+def invoke_for_text(agent, messages: list, session: TauSession,
+                    who: str, nudge_empty: bool = False,
+                    config: dict | None = None) -> tuple[list, str]:
+    """Run an agent to its closing message; return (messages, its text).
+
+    With nudge_empty, a closing message with no text is replaced by
+    EMPTY_NUDGE and the agent runs again, at most MAX_EMPTY_NUDGES times;
+    each nudge is logged in the trajectory under `who`. An episode that has
+    ended (a terminal tool, the time limit) is never nudged.
+    """
+    for attempt in range(MAX_EMPTY_NUDGES + 1):
+        state = agent.invoke({"messages": messages}, config=config)
+        messages = state["messages"]
+        text = final_text(messages)
+        if (text.strip() or not nudge_empty or session.done
+                or session.time_exhausted or attempt == MAX_EMPTY_NUDGES):
+            break
+        session.log_empty_nudge(who)
+        messages = messages[:-1] + [HumanMessage(content=EMPTY_NUDGE)]
+    return messages, text
 
 
 @register("langgraph", "single")
@@ -129,7 +216,8 @@ def solve_compact(session: TauSession, cfg: RunConfig,
 
 def _solve(session: TauSession, cfg: RunConfig,
            meters: dict[str, ServingMeter], middleware=()) -> None:
-    llm = make_metered_llm(cfg.models["agent"], meters["agent"])
+    llm = make_metered_llm(cfg.models["agent"], meters["agent"],
+                           cfg.reasoning)
     agent = create_agent(
         model=llm,
         tools=_make_tools(session),
@@ -139,12 +227,11 @@ def _solve(session: TauSession, cfg: RunConfig,
 
     messages: list = [HumanMessage(content=session.initial_observation)]
     while not session.done:
-        state = agent.invoke(
-            {"messages": messages},
+        messages, reply = invoke_for_text(
+            agent, messages, session, "agent", cfg.nudge_empty,
             config={"recursion_limit":
                     langgraph_recursion_limit(cfg.max_turns)},
         )
-        messages = state["messages"]
-        user_reply, done = session.respond(final_text(messages))
+        user_reply, done = session.respond(reply)
         if not done:
             messages.append(HumanMessage(content=user_reply))

@@ -94,6 +94,9 @@ CONTEXT_LOAD_DEFAULTS = {
 }
 
 
+REASONING_MODES = ("default", "keep", "drop")
+
+
 @dataclass
 class RunConfig:
     run_name: str
@@ -169,6 +172,22 @@ class RunConfig:
     # (e.g. test_single_L2) so results from different levels never share a dir.
     context_load: ContextLoad = field(default_factory=ContextLoad)
 
+    # What happens to the model's thinking between the steps of one agent
+    # (notes/2026-11-17-reasoning-ablation.md). vLLM returns it apart from the
+    # reply, in a `reasoning` field, and the two frameworks treat it
+    # differently on their own: the Agents SDK sends it back on the assistant
+    # message of every later request, LangChain's ChatOpenAI never reads it.
+    #   default  each framework's own behaviour (every run before 17 Nov 2026)
+    #   keep     sent back in both frameworks
+    #   drop     sent back in neither
+    reasoning: str = "default"
+    # LangGraph single and supervisor arms only. A closing message with no
+    # text (the model thought and then wrote nothing) is otherwise passed on
+    # as it is: an empty reply to the customer, or an empty worker report.
+    # With this on, the agent is told once or twice that its message was
+    # empty and runs again (architectures/langgraph_single.invoke_for_text).
+    nudge_empty: bool = False
+
     results_dir: str = "results"
 
 
@@ -187,4 +206,7 @@ def load_config(path: str | Path) -> RunConfig:
         raise ValueError("config must define models.agent")
     if cfg.framework not in ("langgraph", "openai_sdk"):
         raise ValueError(f"unknown framework: {cfg.framework}")
+    if cfg.reasoning not in REASONING_MODES:
+        raise ValueError(f"unknown reasoning: {cfg.reasoning!r} "
+                         f"({' | '.join(REASONING_MODES)})")
     return cfg

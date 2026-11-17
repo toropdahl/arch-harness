@@ -41,12 +41,12 @@ from __future__ import annotations
 
 import asyncio
 
-from agents import Agent, RunConfig as SDKRunConfig, Runner, handoff
+from agents import Agent, Runner, handoff
 from pydantic import BaseModel, Field
 
 from . import register, sdk_max_turns
 from .openai_sdk_multi import _make_model, _settings
-from .openai_sdk_single import _make_tools
+from .openai_sdk_single import _make_tools, sdk_run_config
 from ..config import RunConfig
 from ..metrics import ServingMeter
 from ..tau_adapter import TauSession
@@ -161,9 +161,9 @@ async def _solve_async(session: TauSession, cfg: RunConfig,
         return (f"Error: {args.tool_name} is not a valid tool, try one of "
                 f"[{', '.join(tool_names[active])}].")
 
-    run_config = SDKRunConfig(tracing_disabled=True,
-                              tool_not_found_behavior="return_error_to_model",
-                              tool_error_formatter=_tool_not_found)
+    run_config = sdk_run_config(cfg,
+                                tool_not_found_behavior="return_error_to_model",
+                                tool_error_formatter=_tool_not_found)
 
     agent = agents[TRIAGE]
     conversation: list = list(transcript)

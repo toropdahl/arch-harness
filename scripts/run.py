@@ -18,7 +18,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from harness.architectures import get_solver
-from harness.config import load_config
+from harness.config import REASONING_MODES, load_config
 from harness.runner import run
 
 ARCHITECTURES = (
@@ -70,6 +70,14 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--task-ids",
                     help="comma-separated task indices to run instead of the "
                          "config's (e.g. a subset of hard tasks)")
+    ap.add_argument("--reasoning", choices=REASONING_MODES,
+                    help="override reasoning: whether the model's thinking is "
+                         "sent back with later requests. keep/drop is "
+                         "appended to run_name (_rkeep, _rdrop)")
+    ap.add_argument("--nudge-empty", action="store_true",
+                    help="tell an agent whose closing message is empty to "
+                         "write it again (LangGraph single and supervisor "
+                         "arms); _nudge is appended to run_name")
     return ap
 
 
@@ -125,6 +133,14 @@ def apply_overrides(cfg, args):
     if args.pad_tokens is not None:
         cfg.context_load = dataclasses.replace(cfg.context_load,
                                                pad_tokens=args.pad_tokens)
+    if args.reasoning:
+        cfg.reasoning = args.reasoning
+    if args.nudge_empty:
+        cfg.nudge_empty = True
+    if cfg.nudge_empty and (cfg.framework != "langgraph"
+                            or cfg.architecture == "multi_handoff"):
+        sys.exit("nudge_empty is implemented for the LangGraph single and "
+                 "supervisor arms only")
     if cfg.env == "airline" and cfg.architecture not in AIRLINE_ARCHITECTURES:
         sys.exit(f"{cfg.architecture} has no airline prompts; airline runs "
                  f"{', '.join(AIRLINE_ARCHITECTURES)}")
@@ -133,9 +149,13 @@ def apply_overrides(cfg, args):
     level = (f"_pad{cfg.context_load.pad_tokens}"
              if cfg.context_load.enabled else "")
     domain = "" if cfg.env == "retail" else f"{cfg.env}_"
+    # likewise a reasoning or nudge variant never shares a dir with the
+    # default arm
+    variant = ("" if cfg.reasoning == "default" else f"_r{cfg.reasoning}") \
+        + ("_nudge" if cfg.nudge_empty else "")
     cfg.run_name = (args.run_name or
                     f"{args.name_prefix}{domain}{cfg.task_split}_{cfg.framework}_"
-                    f"{cfg.architecture}{level}")
+                    f"{cfg.architecture}{level}{variant}")
     if args.resume:
         if cfg.num_trials != 1:
             sys.exit("--resume supports 1-trial runs only")

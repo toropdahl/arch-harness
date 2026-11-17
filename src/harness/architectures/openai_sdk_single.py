@@ -15,6 +15,7 @@ import asyncio
 import json
 
 from agents import Agent, FunctionTool, ModelSettings, RunConfig as SDKRunConfig, Runner
+from agents.run_config import CallModelData, ModelInputData
 from agents.models.openai_chatcompletions import OpenAIChatCompletionsModel
 from openai import AsyncOpenAI
 
@@ -63,6 +64,33 @@ def model_settings(spec) -> ModelSettings:
     return ModelSettings(**kwargs)
 
 
+def _without_reasoning(data: CallModelData) -> ModelInputData:
+    """The model input with every reasoning item taken out."""
+    def is_reasoning(item) -> bool:
+        kind = (item.get("type") if isinstance(item, dict)
+                else getattr(item, "type", None))
+        return kind == "reasoning"
+
+    return ModelInputData(
+        input=[i for i in data.model_data.input if not is_reasoning(i)],
+        instructions=data.model_data.instructions)
+
+
+def sdk_run_config(cfg: RunConfig, **kwargs) -> SDKRunConfig:
+    """The SDK run settings every solver shares, with RunConfig.reasoning
+    applied.
+
+    The SDK keeps the model's thinking as a reasoning item and, when the
+    server returned it in a `reasoning` field (vLLM), sends it back on the
+    assistant message of every later request. That is "default" and "keep".
+    "drop" removes the reasoning items from the input of every model call, so
+    the model sees only replies and tool calls, as it does under ChatOpenAI.
+    """
+    if cfg.reasoning == "drop":
+        kwargs["call_model_input_filter"] = _without_reasoning
+    return SDKRunConfig(tracing_disabled=True, **kwargs)
+
+
 def _make_tools(session: TauSession,
                 tools_info: list[dict] | None = None) -> list[FunctionTool]:
     """Shims for the given tool schemas (default: all of the domain's).
@@ -107,7 +135,7 @@ async def _solve_async(session: TauSession, cfg: RunConfig,
         model=model,
         model_settings=model_settings(spec),
     )
-    run_config = SDKRunConfig(tracing_disabled=True)
+    run_config = sdk_run_config(cfg)
 
     conversation: list[dict] = [
         {"role": "user", "content": session.initial_observation}

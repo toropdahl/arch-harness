@@ -15,7 +15,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from harness.config import load_config
+from harness.config import REASONING_MODES, load_config
 
 RUN = Path(__file__).resolve().parent / "run.py"
 ARMS = ("single", "single_compact", "multi_homogeneous", "multi_fanout", "multi_handoff",
@@ -50,6 +50,12 @@ def main() -> None:
                          "episodes.jsonl (1-trial runs)")
     ap.add_argument("--task-ids",
                     help="passed to run.py: comma-separated task indices")
+    ap.add_argument("--reasoning", choices=REASONING_MODES,
+                    help="passed to run.py: keep or drop the model's thinking "
+                         "between steps, in every arm of this sweep")
+    ap.add_argument("--nudge-empty", action="store_true",
+                    help="passed to run.py: nudge an agent whose closing "
+                         "message is empty (LangGraph single/supervisor arms)")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
 
@@ -87,6 +93,10 @@ def main() -> None:
             cmd += ["--task-ids", args.task_ids]
         if args.concurrency:
             cmd += ["--concurrency", str(args.concurrency)]
+        if args.reasoning:
+            cmd += ["--reasoning", args.reasoning]
+        if args.nudge_empty:
+            cmd += ["--nudge-empty"]
         cmds.append(cmd)
 
     logs = Path("logs"); logs.mkdir(exist_ok=True)

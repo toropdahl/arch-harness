@@ -41,7 +41,8 @@ from langgraph.errors import GraphRecursionError
 from . import (FANOUT_DELEGATION_FACTOR, FANOUT_MAX_TASKS,
                FANOUT_WORKER_STEPS, langgraph_recursion_limit, register,
                worker_step_limit_langgraph)
-from .langgraph_single import _make_tools, final_text, make_metered_llm
+from .langgraph_single import (_make_tools, invoke_for_text,
+                               make_metered_llm)
 from ..config import RunConfig
 from ..metrics import ServingMeter
 from ..tau_adapter import TauSession
@@ -81,7 +82,7 @@ def _make_llm(cfg: RunConfig, role: str, meters: dict[str, ServingMeter]):
     spec = cfg.models.get(role, cfg.models["agent"])
     if role not in meters:
         meters[role] = ServingMeter(role=role, model=spec.name)
-    return make_metered_llm(spec, meters[role])
+    return make_metered_llm(spec, meters[role], cfg.reasoning)
 
 
 class ToolCallBudget:
@@ -171,7 +172,8 @@ def _make_worker_agent(role: str, session: TauSession,
 
 def _run_worker(role: str, instruction: str, agent,
                 session: TauSession, memory: WorkerMemory,
-                steps: int = MAX_WORKER_STEPS) -> str:
+                steps: int = MAX_WORKER_STEPS,
+                nudge_empty: bool = False) -> str:
     """One delegation: one instruction in, one text report out.
 
     Whether the worker is stateless lives entirely in the message list below.
@@ -202,9 +204,9 @@ def _run_worker(role: str, instruction: str, agent,
         session.log_memory_injection(role, preamble)
         prior = prior + [HumanMessage(content=preamble)]
     try:
-        state = agent.invoke({"messages": prior + [turn]})
-        report = final_text(state["messages"])
-        memory.update(role, full=state["messages"],
+        full, report = invoke_for_text(agent, prior + [turn], session, role,
+                                       nudge_empty)
+        memory.update(role, full=full,
                       digest=[turn, AIMessage(content=report)])
     except GraphRecursionError:
         report = (f"Error: the {role} agent hit its {steps}-step "
@@ -216,8 +218,8 @@ def _run_worker(role: str, instruction: str, agent,
 
 
 def _make_delegation_tools(worker_agents: dict, session: TauSession,
-                           memory: WorkerMemory,
-                           layout: str = STRICT) -> list[StructuredTool]:
+                           memory: WorkerMemory, layout: str = STRICT,
+                           nudge_empty: bool = False) -> list[StructuredTool]:
     """The supervisor's only route to the database: one tool per worker.
 
     Same shim pattern as the domain tools in langgraph_single, one level up.
@@ -233,7 +235,8 @@ def _make_delegation_tools(worker_agents: dict, session: TauSession,
 
         def _call(_role=role, **kwargs) -> str:
             return _run_worker(_role, kwargs.get("instruction", ""),
-                               worker_agents[_role], session, memory)
+                               worker_agents[_role], session, memory,
+                               nudge_empty=nudge_empty)
 
         tools.append(
             StructuredTool(
@@ -274,8 +277,8 @@ FANOUT_LOOKUP_TOOL = {
 
 
 def _make_fanout_lookup_tool(lookup_agent, session: TauSession,
-                             memory: WorkerMemory,
-                             budget: ToolCallBudget) -> StructuredTool:
+                             memory: WorkerMemory, budget: ToolCallBudget,
+                             nudge_empty: bool = False) -> StructuredTool:
     """call_lookup_agents: run each task in its own stateless lookup worker.
 
     Tasks run one after another, not in threads: TauSession is not
@@ -288,7 +291,8 @@ def _make_fanout_lookup_tool(lookup_agent, session: TauSession,
 
     def _one(task: str) -> str:
         budget.reset()
-        return _run_worker(LOOKUP, task, lookup_agent, session, memory)
+        return _run_worker(LOOKUP, task, lookup_agent, session, memory,
+                           nudge_empty=nudge_empty)
 
     def _call(**kwargs) -> str:
         tasks = [str(t) for t in (kwargs.get("tasks") or []) if str(t).strip()]
@@ -319,12 +323,13 @@ def _make_supervisor_agent(session: TauSession, cfg: RunConfig,
     delegation tool, which is what makes the architecture's coordination
     cost show up in the token counts.
     """
-    delegation = _make_delegation_tools(worker_agents, session, memory, layout)
+    delegation = _make_delegation_tools(worker_agents, session, memory, layout,
+                                        cfg.nudge_empty)
     fanout = budget is not None
     if fanout:
         delegation = [t for t in delegation if t.name != "call_lookup_agent"]
-        delegation.insert(0, _make_fanout_lookup_tool(worker_agents[LOOKUP],
-                                                      session, memory, budget))
+        delegation.insert(0, _make_fanout_lookup_tool(
+            worker_agents[LOOKUP], session, memory, budget, cfg.nudge_empty))
     tools = delegation + _make_tools(session,
                                      tools_for_role(groups, SUPERVISOR, layout))
     agent = create_agent(
@@ -422,8 +427,8 @@ def _solve(session: TauSession, cfg: RunConfig,
     # and the runner should record that honestly as agent_error.
     messages: list = [HumanMessage(content=session.initial_observation)]
     while not session.done:
-        state = supervisor.invoke({"messages": messages})
-        messages = state["messages"]
-        user_reply, done = session.respond(final_text(messages))
+        messages, reply = invoke_for_text(supervisor, messages, session,
+                                          SUPERVISOR, cfg.nudge_empty)
+        user_reply, done = session.respond(reply)
         if not done:
             messages.append(HumanMessage(content=user_reply))

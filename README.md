@@ -75,7 +75,13 @@ one window.
 report's figures and tables (`report/figures/thesis/`), with `stats.txt` (the
 numbers the text quotes) and `catalogue.tex` (every figure with a draft caption;
 compile it with `tectonic`). It skips runs still in progress, so rerun it after
-each night.
+each night. It reads `results/` on the machine it runs on; to work on the laptop,
+pull the runs from the GPU box first (run this on the laptop; the quotes stop zsh
+from expanding the `*` locally):
+
+```bash
+rsync -a 'top010@vs-c1.cs.uit.no:~/master-thesis/results/thesis_*' results/
+```
 
 ## Layout
 

@@ -32,6 +32,7 @@ import functools
 import json
 import math
 import random
+import re
 import statistics
 import sys
 from datetime import datetime
@@ -276,6 +277,30 @@ def flips(a: tuple[dict, ...], b: tuple[dict, ...]) -> tuple[int, int, float]:
     return lost, gained, mcnemar_exact(lost, gained)
 
 
+def compare(name_a: str, ra, name_b: str, rb) -> list[str]:
+    """Wilcoxon on two cells' per-task means over the same tasks, and an exact
+    McNemar for each trial they share."""
+    ma, mb = task_means(ra), task_means(rb)
+    d = [ma[t] - mb[t] for t in ma if t in mb]
+    lines = [f"wilcoxon {name_a} - {name_b}: {100 * statistics.fmean(d):+.1f} pts, "
+             f"p={wilcoxon(d):.3g} (n={len(d)} tasks, trials {len(ra)} vs {len(rb)})"]
+    for t in ra:
+        if t in rb:
+            lost, gained, p = flips(rb[t], ra[t])
+            lines.append(f"  mcnemar t{t}: {name_a} wins {gained}, {name_b} wins {lost}, p={p:.3g}")
+    return lines
+
+
+def interaction(plus, minus) -> tuple[float, float, float]:
+    """A contrast of cells on the same tasks, in points, with a bootstrap over
+    tasks: the plus cells' per-task means summed, less the minus cells'."""
+    ms = [task_means(r) for r in plus + minus]
+    tasks = sorted(set.intersection(*(set(m) for m in ms)))
+    v = [sum(m[t] for m in ms[:len(plus)]) - sum(m[t] for m in ms[len(plus):]) for t in tasks]
+    lo, hi = boot_ci(v)
+    return 100 * statistics.fmean(v), 100 * lo, 100 * hi
+
+
 def fmt_p(p: float) -> str:
     return "$p<0.001$" if p < 0.001 else f"$p={p:.2f}$"
 
@@ -443,29 +468,39 @@ def fig_outcomes(out: Path, name: str, arms) -> None:
          f"answer).{extra}", tex)
 
 
+def capacity(arch: str, lv: int, fw: str = "langgraph") -> tuple | None:
+    """Of the padded episodes that fit, how many are solved, against the same
+    task and trial without padding: (all %, fit %, unpadded %, pairs, lost,
+    gained, exact McNemar p)."""
+    r0, rl = runs(arch, 0, fw), runs(arch, lv, fw)
+    tr = [t for t in rl if t in r0]
+    if not tr:
+        return None
+    base = {(t, e["task"]): e["solved"] for t in tr for e in r0[t]}
+    pairs = [(e["solved"], base[(t, e["task"])]) for t in tr for e in rl[t]
+             if not e["overflow"]]
+    lost = sum(1 for a, b in pairs if b and not a)
+    gained = sum(1 for a, b in pairs if a and not b)
+    return (100 * statistics.fmean(e["solved"] for t in tr for e in rl[t]),
+            100 * statistics.fmean(a for a, _ in pairs),
+            100 * statistics.fmean(b for _, b in pairs),
+            len(pairs), lost, gained, mcnemar_exact(lost, gained))
+
+
+def capacity_line(arch: str, fw: str, lv: int, c: tuple) -> str:
+    a, f, b, n, lost, gained, p = c
+    return (f"capacity {arch} {fw} {lv}: all {a:.1f}%, fit {f:.1f}% (n={n}), same "
+            f"task-trial pairs at 0 {b:.1f}%; lost {lost} gained {gained} McNemar p={p:.3g}")
+
+
 def fig_capacity(out: Path) -> None:
     """S2 in the single agent alone: of the padded episodes that fit, how many
     are solved, against the same task and trial without padding."""
-    r0 = runs("single", 0)
     rows = []
     for lv in (8000, 16000):
-        rl = runs("single", lv)
-        tr = [t for t in rl if t in r0]
-        if not tr:
-            continue
-        all_l = [e["solved"] for t in tr for e in rl[t]]
-        base = {(t, e["task"]): e["solved"] for t in tr for e in r0[t]}
-        pairs = [(e["solved"], base[(t, e["task"])]) for t in tr for e in rl[t]
-                 if not e["overflow"]]
-        lost = sum(1 for a, b in pairs if b and not a)
-        gained = sum(1 for a, b in pairs if a and not b)
-        p = mcnemar_exact(lost, gained)
-        rows.append((lv, 100 * statistics.fmean(all_l),
-                     100 * statistics.fmean(a for a, _ in pairs),
-                     100 * statistics.fmean(b for _, b in pairs), len(pairs), p))
-        STATS.append(f"capacity {lv}: all {rows[-1][1]:.1f}%, fit {rows[-1][2]:.1f}% "
-                     f"(n={len(pairs)}), same task-trial pairs at 0 {rows[-1][3]:.1f}%; "
-                     f"lost {lost} gained {gained} McNemar p={p:.3g}")
+        if c := capacity("single", lv):
+            rows.append((lv, *c[:4], c[6]))
+            STATS.append(capacity_line("single", "langgraph", lv, c))
     if not rows:
         return
     styles = [("all padded episodes", "fill=armsingle!30, draw=none"),
@@ -510,23 +545,26 @@ def ecdf(eps: list[dict]) -> list[tuple[float, float]]:
 
 def peak_axis(series: list[tuple[str, str, list[dict]]], name: str, caption: str,
               out: Path) -> None:
-    plots, notes = [], []
+    plots, ends = [], []
     for label, colour, eps in series:
         pts = ecdf(eps)
         plots.append(f"\\addplot[const plot, color={colour}, line width=1.1pt]\n"
                      f"  coordinates {{{coords(pts)}}};\n\\addlegendentry{{{label}}}")
         o = pct(eps, lambda e: e["overflow"])
         if o >= 2:
-            notes.append(f"\\node[font=\\scriptsize, anchor=west, text=black!75] at "
-                         f"(axis cs:{BUDGET / 1000 + 1:.1f},{pts[-1][1]:.1f}) "
-                         f"{{{o:.0f}\\% overflow}};")
+            ends.append([pts[-1][1], f"{label} {o:.0f}\\%"])
+    ends.sort(key=lambda n: -n[0])
+    for i in range(1, len(ends)):              # keep neighbouring labels apart
+        ends[i][0] = min(ends[i][0], ends[i - 1][0] - 7)
+    notes = [f"\\node[font=\\scriptsize, anchor=west, text=black!75] at "
+             f"(axis cs:{BUDGET / 1000 + 1:.1f},{y:.1f}) {{{t}}};" for y, t in ends]
     tex = f"""\\begin{{tikzpicture}}
 \\begin{{axis}}[{FULL}, xmin=0, xmax={WINDOW / 1000:.0f}, ymin=0, ymax=100,
   xtick={{0,20,40,60,80,100,120}}, xlabel={{largest prompt in the episode (thousand tokens)}},
   ylabel={{episodes at or below (\\%)}}, {STYLE}, clip=false]
 {chr(10).join(plots)}
 \\draw[densely dashed, black!55] (axis cs:{BUDGET / 1000:.3f},0) -- (axis cs:{BUDGET / 1000:.3f},100)
-  node[pos=1, above, font=\\scriptsize, text=black!75, align=center] {{input budget}};
+  node[pos=0.02, rotate=90, anchor=south west, font=\\scriptsize, text=black!75] {{input budget}};
 {chr(10).join(notes)}
 \\end{{axis}}
 \\end{{tikzpicture}}
@@ -543,17 +581,20 @@ def fig_peak_context(out: Path) -> None:
     peak_axis(series, "peak_context",
               "Distribution of the single agent's largest prompt per episode at each "
               "padding level (retail, LangGraph, finished trials pooled). The dashed line "
-              f"is the input budget, ${BUDGET:,}$ tokens: the $131\\,072$-token window less "
+              f"is the input budget, ${BUDGET // 1000}\\,{BUDGET % 1000:03d}$ tokens: the "
+              "$131\\,072$-token window less "
               "the $16\\,384$ reserved for the answer. A curve that ends below 100\\% "
-              "stops there because the rest of its episodes overflowed. Medians: "
+              "stops there because the rest of its episodes overflowed; the share is "
+              "printed at its end. Medians: "
               + ", ".join(f"{lname(lv)} {k(v)}" for lv, v in med.items()) + ".", out)
     for lv in (8000, 16000):
         arms = [(ARMS[a][0], col(a), pooled(rs)) for a in ARMS if (rs := runs(a, lv))]
         if len(arms) >= 2:
             peak_axis(arms, f"peak_context_arms_{lv}",
                       f"Largest prompt of the leading agent (the single agent, the "
-                      f"supervisor, or the handoff agent in charge) per episode at "
-                      f"{LEVEL_SHORT[lv]} padding, by arm. Workers are not shown; their "
+                      f"supervisor, or the larger of the two handoff agents) per episode at "
+                      f"{LEVEL_SHORT[lv]} padding, by arm, with the share of overflowed "
+                      "episodes at the end of a curve. Workers are not shown; their "
                       "prompts start empty for every delegation.", out)
 
 
@@ -1162,64 +1203,68 @@ def fig_termination(out: Path) -> None:
 
 # --- figures: architectures (fill in as the plan runs) --------------------------
 
-def frontier(out: Path, name: str, xlabel: str, xfn, caption: str, log: bool) -> None:
+def frontier(out: Path, name: str, xlabel: str, xfn, caption: str) -> None:
+    """One panel per padding level: padding is a condition, not a design choice,
+    so each level has its own frontier over the arms."""
     cs = cells()
     if not cs:
         return
-    plots, pts_all, notes = [], [], []
-    for a in dict.fromkeys(a for a, _, _ in cs):
-        pts = []
-        side = "west" if list(ARMS).index(a) % 2 == 0 else "east"
-        for b, lv, rs in cs:
-            if b != a:
-                continue
-            r, lo, hi = cell_rate(a, lv)
-            x = statistics.fmean(xfn(e) for e in pooled(rs))
-            pts.append(f"({x:.4g},{r:.2f}) += (0,{hi - r:.2f}) -= (0,{r - lo:.2f})")
-            pts_all.append((x, r))
-            notes.append(f"\\node[font=\\scriptsize, text=black!70, anchor={side}, "
-                         f"xshift={'3pt' if side == 'west' else '-3pt'}] at "
-                         f"(axis cs:{x:.4g},{r:.2f}) {{{LEVEL_SHORT[lv]}}};")
-        label, _, mark = ARMS[a]
-        plots.append(f"\\addplot[only marks, color={col(a)}, mark={mark}, mark size=2.4pt,\n"
-                     f"  error bars/.cd, y dir=both, y explicit, error bar style={{line width=0.6pt}}]\n"
-                     f"  coordinates {{{' '.join(pts)}}};\n\\addlegendentry{{{label}}}")
-    best, front = -1.0, []
-    for x, r in sorted(pts_all):
-        if r > best:
-            front.append((x, r))
-            best = r
-    plots.insert(0, f"\\addplot[const plot, densely dashed, black!40, forget plot] "
-                    f"coordinates {{{coords(front)}}};")
-    xs = [x for x, _ in pts_all]
-    lo_x, hi_x = min(xs) / 1.5, max(xs) * 1.6
-    ticks = [t for t in (10, 25, 50, 100, 200, 400, 800, 1600) if lo_x <= t <= hi_x]
-    xopt = (f"xmode=log, xmin={lo_x:.4g}, xmax={hi_x:.4g}, xtick={{{','.join(map(str, ticks))}}}, "
-            f"xticklabels={{{','.join(map(str, ticks))}}}" if log else
-            f"xmin=0, xmax={max(xs) * 1.15:.4g}")
-    tex = f"""\\begin{{tikzpicture}}
-\\begin{{axis}}[{FULL}, {xopt}, xlabel={{{xlabel}}}, ylabel={{tasks solved (\\%)}},
-  {STYLE.replace('ymajorgrids', 'xmajorgrids, ymajorgrids')}, clip=false]
+    levels = list(dict.fromkeys(lv for _, lv, _ in sorted(cs, key=lambda c: c[1])))
+    arms = list(dict.fromkeys(a for a, _, _ in cs))
+    rates = {(a, lv): cell_rate(a, lv) for a, lv, _ in cs}
+    ymin = max(0, 10 * math.floor((min(lo for _, lo, _ in rates.values()) - 3) / 10))
+    ymax = min(100, 10 * math.ceil((max(hi for _, _, hi in rates.values()) + 3) / 10))
+    axes = []
+    for i, lv in enumerate(levels):
+        pts = [(statistics.fmean(xfn(e) for e in pooled(rs)), *rates[(a, lv)], a)
+               for a, at, rs in cs if at == lv]
+        best, front = -1.0, []
+        for x, r, *_ in sorted(pts):
+            if r > best:
+                front.append((x, r))
+                best = r
+        plots = [f"\\addplot[const plot, densely dashed, black!40, forget plot] "
+                 f"coordinates {{{coords(front)}}};"]
+        plots += [f"\\addplot[only marks, color={col(a)}, mark={ARMS[a][2]}, mark size=2.4pt, "
+                  f"forget plot, error bars/.cd, y dir=both, y explicit, error bar style="
+                  f"{{line width=0.6pt}}] coordinates {{({x:.4g},{r:.2f}) += (0,{hi - r:.2f}) "
+                  f"-= (0,{r - lo:.2f})}};" for x, r, lo, hi, a in pts]
+        if i == len(levels) // 2:              # one legend, centred over the panels
+            plots += [f"\\addlegendimage{{only marks, color={col(a)}, mark={ARMS[a][2]}, "
+                      f"mark size=2.4pt}}\\addlegendentry{{{ARMS[a][0]}}}" for a in arms]
+        xs = [p[0] for p in pts]
+        span = max(xs) - min(xs) or max(xs)
+        place = ("name=f0" if i == 0 else
+                 f"name=f{i}, at={{(f{i - 1}.south east)}}, anchor=south west, xshift=0.55cm")
+        axes.append(f"""\\begin{{axis}}[{place}, width=3.3cm, height=4.2cm,
+  xmin={max(0, min(xs) - 0.18 * span):.4g}, xmax={max(xs) + 0.18 * span:.4g},
+  ymin={ymin}, ymax={ymax}, title={{{f'{lv // 1000}\\,000 padding' if lv else 'no padding'}}},
+  {'ylabel={tasks solved (\\%)}' if i == 0 else 'yticklabels={}'},
+  {f'xlabel={{{xlabel}}}' if i == len(levels) // 2 else 'xlabel={}'},
+  max space between ticks=40, scaled x ticks=false,
+  {STYLE.replace('ymajorgrids', 'xmajorgrids, ymajorgrids')},
+  legend style={{at={{(0.5,1.16)}}}}]
 {chr(10).join(plots)}
-{chr(10).join(notes)}
-\\end{{axis}}
-\\end{{tikzpicture}}
-"""
-    save(out, name, "Architectures", caption, tex)
+\\end{{axis}}""")
+    save(out, name, "Architectures", caption, picture(axes))
 
 
 def fig_frontiers(out: Path) -> None:
-    frontier(out, "frontier_tokens", "tokens per episode (thousands, log scale)",
+    frontier(out, "frontier_tokens", "tokens per episode (thousands)",
              lambda e: (e["prompt"] + e["completion"]) / 1000,
-             "The cost-quality plane: every finished cell (arm and padding level, retail, "
-             "LangGraph) by success and mean tokens per episode, with 95\\% task-bootstrap "
-             "intervals. The dashed staircase joins the cells that no other cell beats on "
-             "both axes. Tokens are the price-free unit of cost; at the placeholder price, "
-             "dollars follow them closely because input dominates.", log=True)
+             "The cost-quality plane at each padding level (retail, LangGraph): every arm "
+             "by success and mean tokens per episode, with 95\\% task-bootstrap intervals. "
+             "The dashed staircase joins the arms that no other arm at the same level "
+             "beats on both axes; padding is a condition, not a choice, so each level has "
+             "its own frontier, and the x scales differ. At 16\\,000 the single and handoff "
+             "agents use fewer tokens only because their overflowed episodes stop early. "
+             "Tokens are the price-free unit of cost; at the placeholder price, dollars "
+             "follow them closely because input dominates.")
     frontier(out, "frontier_time", "seconds per episode",
              lambda e: e["wall"],
-             "Success against mean wall-clock time per episode for every finished cell, "
-             "the latency view of the frontier.", log=False)
+             "Success against mean wall-clock time per episode at each padding level, the "
+             "latency view of the frontier (retail, LangGraph). Episodes run eight at a "
+             "time against one server, so the times include queueing.")
 
 
 def did_cell(a: str, lv: int) -> tuple[float, float, float, int] | None:
@@ -1267,7 +1312,10 @@ def fig_did(out: Path) -> None:
          "Difference in differences against the single agent: how much less (or more) "
          "an arm loses than the single agent when padding is added, in percentage "
          "points, with 95\\% paired task-bootstrap intervals. Positive means the arm "
-         "holds up better under load (S2 at 8\\,000, S3--S5 at 16\\,000).", tex)
+         "holds up better under load. At 8\\,000, where the single agent barely "
+         "overflows, the supervisor's value is S2 and the trimming agent's S5; at "
+         "16\\,000 the single agent's loss is its overflow, so a positive value there "
+         "is a capacity effect.", tex)
 
 
 def fig_roles(out: Path) -> None:
@@ -1339,36 +1387,91 @@ def fig_framework_domain(out: Path) -> None:
               "intervals): does the retail picture carry over to airline?"), tex)
 
 
-def fig_timeline(out: Path) -> None:
-    spans = []
-    for d in sorted(RESULTS.glob("thesis_t*")):
-        p = d / "episodes.jsonl"
-        if not p.is_file():
-            continue
-        ts = [c["ts"] for line in p.open() if line.strip()
-              for c in json.loads(line).get("calls") or []]
-        arch = next((a for a in sorted(ARMS, key=len, reverse=True) if d.name.endswith(a)
-                     or f"_{a}_pad" in d.name), None)
-        if ts and arch:
-            spans.append((min(ts), max(ts), d.name.replace("thesis_", "")
-                          .replace("_test_langgraph", "").replace("_test_openai_sdk", "_sdk"), arch))
-    if not spans:
+def fig_handoff_load(out: Path) -> None:
+    """The handoff arm, the only one the plan pads in both frameworks, against
+    the padding, with the single agent for reference."""
+    series = [(a, fw) for a, fw in (("single", "langgraph"), ("multi_handoff", "langgraph"),
+                                    ("multi_handoff", "openai_sdk"))
+              if sum(1 for lv in LEVELS if runs(a, lv, fw)) >= 2]
+    if sum(a == "multi_handoff" for a, _ in series) < 2:
         return
-    spans.sort()
-    t0 = spans[0][0]
-    n = len(spans)
-    paths = [rect((a - t0) / 3600, (b - t0) / 3600, n - 1 - i + 0.15, n - 1 - i + 0.85,
-                  f"fill={col(arch)}, draw=none") for i, (a, b, _, arch) in enumerate(spans)]
-    hours = sum(b - a for a, b, _, _ in spans) / 3600
-    end = max(b for _, b, _, _ in spans)
-    yt = ",".join(str(n - 1 - i + 0.5) for i in range(n))
-    arms = list(dict.fromkeys(arch for *_, arch in spans))
-    legend = "\n".join(f"\\addlegendimage{{area legend, fill={col(a)}, draw=none}}"
-                       f"\\addlegendentry{{{ARMS[a][0]}}}" for a in arms)
+    plots, lows, highs = [], [], []
+    for i, (a, fw) in enumerate(series):
+        shift = (i - (len(series) - 1) / 2) * 0.1
+        pts = []
+        for j, lv in enumerate(LEVELS):
+            if runs(a, lv, fw):
+                r, lo, hi = cell_rate(a, lv, fw)
+                lows.append(lo)
+                highs.append(hi)
+                pts.append(f"({j + shift:.3f},{r:.2f}) += (0,{hi - r:.2f}) -= (0,{r - lo:.2f})")
+        style = ", densely dashed, mark options={solid, fill=white}" if fw == "openai_sdk" else ""
+        plots.append(f"\\addplot[color={col(a)}, mark={ARMS[a][2]}, line width=1.1pt, "
+                     f"mark size=2.2pt{style},\n  error bars/.cd, y dir=both, y explicit, "
+                     f"error bar style={{line width=0.6pt, solid}}]\n  coordinates "
+                     f"{{{' '.join(pts)}}};\n\\addlegendentry{{{ARMS[a][0]}, {FRAMEWORKS[fw]}}}")
     tex = f"""\\begin{{tikzpicture}}
-\\begin{{axis}}[width=10cm, height={0.3 * n + 0.2:.2f}cm, scale only axis, xmin=0,
+\\begin{{axis}}[width=6.2cm, height=4.2cm, {level_axis()},
+  ymin={max(0, 10 * math.floor((min(lows) - 4) / 10))}, ymax={min(100, 10 * math.ceil((max(highs) + 4) / 10))},
+  ylabel={{tasks solved (\\%)}}, {STYLE}, legend style={{legend columns=1, at={{(1.03,0.5)}}, anchor=west}}]
+{chr(10).join(plots)}
+\\end{{axis}}
+\\end{{tikzpicture}}
+"""
+    save(out, "handoff_load", "Architectures",
+         "The handoff arm against the padding in both frameworks, with the single agent "
+         "(retail; points pool the finished trials, bars are 95\\% task-bootstrap "
+         "intervals). Under load the handoff arm follows the single agent in both "
+         "frameworks: level to 8\\,000, then about half its episodes lost to overflow "
+         "at 16\\,000.", tex)
+
+
+RUN_RE = re.compile(r"thesis_t(\d)_(?:(airline)_)?test_(langgraph|openai_sdk)_(.+?)(?:_pad(\d+))?$")
+PAUSE = 1800    # seconds without a model call that split a run: a window ended
+
+
+def fig_timeline(out: Path) -> None:
+    """One row per cell and a bar per trial; a run that a window's end paused is
+    drawn in pieces, and the pause is not counted as serving time."""
+    rows: dict[str, list] = {}
+    n_runs = n_split = 0
+    for d in sorted(RESULTS.glob("thesis_t*")):
+        p, m = d / "episodes.jsonl", RUN_RE.match(d.name)
+        if not p.is_file() or not m or m[4] not in ARMS:
+            continue
+        ts = sorted(c["ts"] for line in p.open() if line.strip()
+                    for c in json.loads(line).get("calls") or [])
+        if not ts:
+            continue
+        segs, start = [], ts[0]
+        for a, b in zip(ts, ts[1:]):
+            if b - a > PAUSE:
+                segs.append((start, a))
+                start = b
+        segs.append((start, ts[-1]))
+        n_runs, n_split = n_runs + 1, n_split + (len(segs) > 1)
+        _, dom, fw, arch, lv = m.groups()
+        where = ", ".join(x for x in ("SDK" if fw == "openai_sdk" else "", dom or "") if x)
+        label = f"{ARMS[arch][0]}{f' ({where})' if where else ''}, {LEVEL_SHORT[int(lv or 0)]}"
+        rows.setdefault(label, [arch, []])[1].extend(segs)
+    if not rows:
+        return
+    order = sorted(rows.items(), key=lambda kv: min(s for s, _ in kv[1][1]))
+    t0 = min(s for _, (_, segs) in order for s, _ in segs)
+    end = max(e for _, (_, segs) in order for _, e in segs)
+    n = len(order)
+    paths = [rect((s - t0) / 3600, (e - t0) / 3600, n - 1 - i + 0.2, n - 1 - i + 0.8,
+                  f"fill={col(arch)}, draw=none")
+             for i, (_, (arch, segs)) in enumerate(order) for s, e in segs]
+    hours = sum(e - s for _, (_, segs) in order for s, e in segs) / 3600
+    yt = ",".join(str(n - 1 - i + 0.5) for i in range(n))
+    legend = "\n".join(f"\\addlegendimage{{area legend, fill={col(a)}, draw=none}}"
+                       f"\\addlegendentry{{{ARMS[a][0]}}}" for a in ARMS
+                       if any(arch == a for _, (arch, _) in order))
+    tex = f"""\\begin{{tikzpicture}}
+\\begin{{axis}}[width=10cm, height={0.32 * n + 0.2:.2f}cm, scale only axis, xmin=0,
   xmax={(end - t0) / 3600 * 1.02:.3g}, ymin=0, ymax={n}, ytick={{{yt}}},
-  yticklabels={{{tl(lab.replace('_', '\\_') for _, _, lab, _ in spans)}}}, y tick label style={{font=\\tiny}},
+  yticklabels={{{tl(lab for lab, _ in order)}}}, y tick label style={{font=\\scriptsize}},
   xlabel={{hours since the first run started ({datetime.fromtimestamp(t0):%d %b %H:%M})}},
   {STYLE.replace('ymajorgrids', 'xmajorgrids')}]
 {legend}
@@ -1376,11 +1479,15 @@ def fig_timeline(out: Path) -> None:
 \\end{{axis}}
 \\end{{tikzpicture}}
 """
-    STATS.append(f"timeline: {n} runs, {hours:.1f} h of runs, {4 * hours:.0f} GPU-hours on 4 A100s")
+    STATS.append(f"timeline: {n_runs} runs in {n} cells, {hours:.1f} h of serving, "
+                 f"{4 * hours:.0f} GPU-hours on 4 A100s; {n_split} run(s) paused between windows")
+    paused = (f" The {'run' if n_split == 1 else f'{n_split} runs'} that a window's end "
+              f"paused {'is' if n_split == 1 else 'are'} split at the pause." if n_split else "")
     save(out, "timeline", "Appendix",
-         f"When each thesis run executed, first to last model call ({n} runs so far, "
-         f"{hours:.1f} hours of serving on four A100s, about {4 * hours:.0f} GPU-hours). "
-         "Gaps are the scheduler's daytime pauses; unfinished runs are included.", tex)
+         f"When each thesis run executed: one row per cell and a bar per trial, from its "
+         f"first model call to its last ({n_runs} runs, {hours:.1f} hours of serving on "
+         f"four A100s, about {4 * hours:.0f} GPU-hours). Gaps are the scheduler's daytime "
+         f"pauses.{paused} Unfinished runs are included.", tex)
 
 
 # --- tables ---------------------------------------------------------------------
@@ -1464,23 +1571,53 @@ def stats() -> None:
     for a, lv, rs in cells():
         for b, lv2 in ([("single", lv)] if a != "single" else []) + \
                       ([(a, 0)] if lv and runs(a, 0) else []):
-            rb = runs(b, lv2)
-            if not rb:
-                continue
-            ma, mb = task_means(rs), task_means(rb)
-            d = [ma[t] - mb[t] for t in ma if t in mb]
-            head.append(f"wilcoxon {a}@{lv} - {b}@{lv2}: {100 * statistics.fmean(d):+.1f} pts, "
-                        f"p={wilcoxon(d):.3g} (n={len(d)} tasks, trials {len(rs)} vs {len(rb)})")
-            for t in rs:
-                if t in rb:
-                    lost, gained, p = flips(rb[t], rs[t])
-                    head.append(f"  mcnemar t{t}: {a}@{lv} wins {gained}, {b}@{lv2} wins {lost}, p={p:.3g}")
+            if rb := runs(b, lv2):
+                head += compare(f"{a}@{lv}", rs, f"{b}@{lv2}", rb)
+    # S4 and the handoff arm against the supervisor at every level; the amendment
+    # reads every multi-agent arm against trimming at 16 000
+    pairs = [(a, "multi_homogeneous", lv) for lv in LEVELS
+             for a in ("multi_fanout", "multi_handoff")]
+    pairs += [(a, "single_compact", 16000) for a in MULTI]
+    for a, b, lv in pairs:
+        if (ra := runs(a, lv)) and (rb := runs(b, lv)):
+            head += compare(f"{a}@{lv}", ra, f"{b}@{lv}", rb)
+    # framework (RQ2) and domain: the same arm in LangGraph, the single agent and
+    # no padding in the same framework or domain, and for the framework the
+    # interaction (the arm's gap to the single agent in the SDK less in LangGraph)
+    for fw, dom, tag in (("openai_sdk", "retail", "sdk"), ("langgraph", "airline", "airline")):
+        for a, lv, rs in cells(fw=fw, domain=dom):
+            if dom == "retail" and (rb := runs(a, lv)):
+                head += compare(f"{a}@{lv} {tag}", rs, f"{a}@{lv}", rb)
+            if a != "single" and (rb := runs("single", lv, fw, dom)):
+                head += compare(f"{a}@{lv} {tag}", rs, f"single@{lv} {tag}", rb)
+            if lv and (rb := runs(a, 0, fw, dom)):
+                head += compare(f"{a}@{lv} {tag}", rs, f"{a}@0 {tag}", rb)
+            cs4 = [rs, runs("single", lv), runs("single", lv, fw), runs(a, lv)]
+            if dom == "retail" and a != "single" and all(cs4):
+                d, lo, hi = interaction(cs4[:2], cs4[2:])
+                head.append(f"framework x arm {a}@{lv}: (sdk {a} - sdk single) - "
+                            f"(langgraph {a} - langgraph single) = {d:+.1f} pts "
+                            f"[{lo:+.1f}, {hi:+.1f}]")
+    # the capacity check for every other arm that overflows
+    for fw in FRAMEWORKS:
+        for a, lv, rs in cells(levels=(8000, 16000), fw=fw):
+            if (a, fw) != ("single", "langgraph") and any(e["overflow"] for e in pooled(rs)):
+                if c := capacity(a, lv, fw):
+                    head.append(capacity_line(a, fw, lv, c))
     STATS[:0] = head
 
 
 def catalogue(out: Path) -> None:
-    done = sorted(run_name(t, a, lv, fw, dom) for t in TRIALS for a in ARMS for lv in LEVELS
-                  for fw in FRAMEWORKS for dom in N_TASKS if run(t, a, lv, fw, dom))
+    done, n_runs = [], 0
+    for fw in FRAMEWORKS:
+        for dom in N_TASKS:
+            for a, lv, rs in cells(fw=fw, domain=dom):
+                where = ", ".join(x for x in (FRAMEWORKS[fw] if fw != "langgraph" else "",
+                                              dom if dom != "retail" else "") if x)
+                done.append(f"{ARMS[a][0]}{f' ({where})' if where else ''} {LEVEL_SHORT[lv]}"
+                            + ("" if len(rs) == len(TRIALS) else
+                               " [" + ", ".join(f"t{t}" for t in rs) + "]"))
+                n_runs += len(rs)
     body = []
     for section in dict.fromkeys(s for _, s, _ in FIGS):
         body.append(f"\\section{{{section}}}")
@@ -1492,7 +1629,6 @@ def catalogue(out: Path) -> None:
             env = "table" if name.startswith("tab_") else "figure"
             body.append(f"\\begin{{{env}}}[H]\\centering\n{inner}\n"
                         f"\\caption{{\\texttt{{{name.replace('_', chr(92) + '_')}}}. {cap}}}\n\\end{{{env}}}")
-    runs_list = ", ".join(n.replace("_", "\\_") for n in done)
     (out / "catalogue.tex").write_text(f"""% generated by scripts/tools/thesis_figures.py
 \\documentclass[10pt]{{article}}
 \\usepackage[letterpaper, textwidth=5.5in, textheight=9in, centering]{{geometry}}  % the ICLR text block
@@ -1507,11 +1643,12 @@ def catalogue(out: Path) -> None:
 \\newcommand{{\\cref}}[1]{{the report's \\texttt{{#1}}}}
 \\begin{{document}}
 \\begin{{center}}{{\\Large Thesis figure catalogue}}\\\\[2pt]
-{{\\small generated {datetime.now():%d %B %Y, %H:%M} from {len(done)} finished runs}}\\end{{center}}
-\\noindent Each figure is a file in \\texttt{{report/figures/thesis/}}; \\verb|\\input| the
+{{\\small generated {datetime.now():%d %B %Y, %H:%M} from {n_runs} finished runs}}\\end{{center}}
+\\sloppy\\noindent Each figure is a file in \\texttt{{report/figures/thesis/}}; \\verb|\\input| the
 named file inside a figure environment. Captions are drafts with the current numbers;
 rerun \\texttt{{scripts/tools/thesis\\_figures.py}} after each night and they update.
-Runs: {{\\scriptsize {runs_list}}}.
+Cells (LangGraph and retail unless named; in brackets, the only trials finished):
+{', '.join(done)}.
 {chr(10).join(body)}
 \\end{{document}}
 """)
@@ -1534,7 +1671,7 @@ def main() -> None:
               fig_overflow_demand, fig_reads, fig_pad_tokens, fig_passk, fig_solve_counts,
               fig_task_grids, fig_flips, fig_cost, fig_time, fig_latency, fig_failures,
               fig_termination, fig_frontiers, fig_did, fig_roles, fig_framework_domain,
-              fig_timeline):
+              fig_handoff_load, fig_timeline):
         f(args.out)
     tables(args.out)
     stats()

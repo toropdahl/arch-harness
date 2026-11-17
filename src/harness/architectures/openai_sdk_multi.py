@@ -36,7 +36,8 @@ from agents import (
 from agents.exceptions import MaxTurnsExceeded
 from agents.models.openai_chatcompletions import OpenAIChatCompletionsModel
 from . import register, sdk_max_turns, worker_max_turns_sdk
-from .openai_sdk_single import _make_tools, make_metered_client, model_settings
+from .openai_sdk_single import (_make_tools, make_metered_client,
+                                model_settings, sdk_run_config)
 from ..config import RunConfig
 from ..metrics import ServingMeter
 from ..tau_adapter import TauSession
@@ -249,7 +250,7 @@ async def _solve_async(session: TauSession, cfg: RunConfig,
     `memory` is supplied by the stateful arms (see openai_sdk_stateful.py);
     stateless arms get a WorkerMemory that returns nothing.
     """
-    run_config = SDKRunConfig(tracing_disabled=True)
+    run_config = sdk_run_config(cfg)
     groups = partition_tools(session.tools_info)
     # built per episode, so memory never leaks between tasks
     memory = memory if memory is not None else WorkerMemory(MEMORY_NONE)

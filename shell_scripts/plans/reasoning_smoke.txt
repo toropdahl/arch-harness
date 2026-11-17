@@ -1,0 +1,9 @@
+# Smoke run for shell_scripts/plans/reasoning.txt: 2 tasks per new variant,
+# to see that vLLM accepts the requests before a night is spent on them.
+# Not part of any analysis.
+#   KEEP_VLLM=1 bash shell_scripts/run_night.sh shell_scripts/plans/reasoning_smoke.txt --for=30
+#   .venv/bin/python scripts/tools/analyze_reasoning.py --prefix reason_smoke_
+smoke langgraph keep single|configs/thesis_retail.yaml --arms single --pad-tokens 0 --reasoning keep --tasks 2 --name-prefix reason_smoke_t1_
+smoke langgraph keep multi_homogeneous|configs/thesis_retail.yaml --arms multi_homogeneous --pad-tokens 0 --reasoning keep --tasks 2 --name-prefix reason_smoke_t1_
+smoke sdk drop multi_homogeneous|configs/thesis_retail.yaml --frameworks openai_sdk --arms multi_homogeneous --pad-tokens 0 --reasoning drop --tasks 2 --name-prefix reason_smoke_t1_
+smoke langgraph nudge multi_homogeneous|configs/thesis_retail.yaml --arms multi_homogeneous --pad-tokens 0 --nudge-empty --tasks 2 --name-prefix reason_smoke_t1_

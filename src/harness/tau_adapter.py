@@ -277,6 +277,12 @@ class TauSession:
             {"role": "handoff", "from": source, "to": target, "note": note}
         )
 
+    def log_empty_nudge(self, who: str) -> None:
+        """Record that an agent's closing message had no text and it was told
+        so and run again (RunConfig.nudge_empty)."""
+        with self._lock:
+            self.trajectory.append({"role": "empty_nudge", "agent": who})
+
     def log_delegation_end(self, role: str, report: str) -> None:
         with self._lock:
             return self._log_delegation_end(role, report)
