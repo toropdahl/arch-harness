@@ -1,0 +1,140 @@
+{
+  "run_name": "thesis_t1_test_langgraph_multi_handoff",
+  "framework": "langgraph",
+  "architecture": "multi_handoff",
+  "env": "retail",
+  "task_index": 107,
+  "trial": 0,
+  "reward": 0.0,
+  "terminated_by": "terminal_tool",
+  "n_agent_turns": 2,
+  "n_tool_calls": 2,
+  "n_delegations": 0,
+  "n_delegations_refused": 0,
+  "reward_info": {
+    "reward": 0.0,
+    "info": {
+      "r_actions": 0.0,
+      "gt_data_hash": "717966cc589a72a22118cd6021e9191c5b3a8c9f352e654bc2dd8d4b3f807dbc"
+    },
+    "actions": [
+      {
+        "name": "exchange_delivered_order_items",
+        "kwargs": {
+          "order_id": "#W3388163",
+          "item_ids": [
+            "9354168549"
+          ],
+          "new_item_ids": [
+            "2060066974"
+          ],
+          "payment_method_id": "paypal_5334408"
+        }
+      }
+    ]
+  },
+  "user_cost": 0.0,
+  "metrics": {
+    "n_llm_calls": 5,
+    "prompt_tokens": 16142,
+    "cached_tokens": 0,
+    "completion_tokens": 927,
+    "sum_llm_latency_s": 10.928,
+    "cost_usd": 0.002977,
+    "unpriced_models": [],
+    "wall_time_s": 12.382
+  },
+  "calls": [
+    {
+      "role": "triage",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 3070,
+      "cached_tokens": 0,
+      "completion_tokens": 182,
+      "latency_s": 1.8338092938065529,
+      "ts": 1794706853.335103
+    },
+    {
+      "role": "triage",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 3136,
+      "cached_tokens": 0,
+      "completion_tokens": 65,
+      "latency_s": 1.2589906002394855,
+      "ts": 1794706854.9326372
+    },
+    {
+      "role": "triage",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 3195,
+      "cached_tokens": 0,
+      "completion_tokens": 111,
+      "latency_s": 1.4419153318740427,
+      "ts": 1794706856.3795254
+    },
+    {
+      "role": "triage",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 3313,
+      "cached_tokens": 0,
+      "completion_tokens": 432,
+      "latency_s": 4.642112489789724,
+      "ts": 1794706861.745107
+    },
+    {
+      "role": "triage",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 3428,
+      "cached_tokens": 0,
+      "completion_tokens": 137,
+      "latency_s": 1.750683599151671,
+      "ts": 1794706863.8479326
+    }
+  ],
+  "trajectory": [
+    {
+      "role": "user",
+      "content": "Hi, I need to exchange a T-shirt I bought because it's way too big; I need one size smaller."
+    },
+    {
+      "role": "assistant",
+      "content": "\n\nI'd be happy to help you exchange your T-shirt for a smaller size. To get started, I need to authenticate your identity first. \n\nCould you please provide your email address associated with your account?"
+    },
+    {
+      "role": "user",
+      "content": "Sure, it's sofia.thomas3019@example.com."
+    },
+    {
+      "role": "tool",
+      "name": "find_user_id_by_email",
+      "kwargs": {
+        "email": "sofia.thomas3019@example.com"
+      },
+      "observation": "Error: user not found"
+    },
+    {
+      "role": "assistant",
+      "content": "\n\nI wasn't able to find an account with that email address. Let's try another method to locate your account.\n\nCould you please provide:\n- Your first name\n- Your last name  \n- Your zip code\n\nThis will help me find your account so we can proceed with the T-shirt exchange."
+    },
+    {
+      "role": "user",
+      "content": "My name is Sofia Thomas, but I don't remember my zip code off the top of my head and I don't have the order confirmation email right now, so I probably can't find the account. This is just great, I'm stuck."
+    },
+    {
+      "role": "tool",
+      "name": "transfer_to_human_agents",
+      "kwargs": {
+        "summary": "Customer Sofia Thomas wants to exchange a T-shirt for a smaller size. Authentication failed - email sofia.thomas3019@example.com not found in system. Customer cannot provide zip code and doesn't have order confirmation email. Unable to authenticate user identity with available tools. Customer needs assistance with T-shirt exchange but account cannot be located."
+      },
+      "observation": "Transfer successful"
+    },
+    {
+      "role": "env_terminal",
+      "name": "transfer_to_human_agents",
+      "reward_at_terminal_tool": 0.0,
+      "note": "terminal tool fired; episode ended here"
+    }
+  ],
+  "error": null,
+  "run_id": "20261115T012839Z"
+}

@@ -58,8 +58,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--resume", action="store_true",
                     help="run only tasks with no episode yet in "
                          "results/<run_name>/episodes.jsonl (1-trial runs). The "
-                         "resumed episodes get a new run_id; analyze_load.py "
-                         "merges them, keeping the latest episode per task")
+                         "resumed episodes get a new run_id; the analysis "
+                         "scripts keep the latest episode per task")
     ap.add_argument("--pad-tokens", type=int,
                     help="override context_load.pad_tokens (context-load "
                          "experiment); the level is appended to run_name")

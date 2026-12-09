@@ -9,13 +9,34 @@ of [τ-bench](https://github.com/sierra-research/tau-bench), builds every
 architecture in two frameworks, **LangGraph** and the **OpenAI Agents SDK**, and
 measures task success, tokens and time the same way for every system. All agent
 roles, and the simulated user, are served by one locally hosted model,
-Qwen3.5-35B-A3B on vLLM.
+Qwen3.5-35B-A3B on vLLM. Every episode of the thesis runs is published in
+[`data/`](data/).
+
+## Quick start with your own OpenAI key
+
+No GPU needed: three retail tasks on gpt-4o, with the single agent and the
+handoff arm, cost roughly $1 to $3.
+
+```bash
+python -m venv .venv && source .venv/bin/activate
+pip install -e .
+export OPENAI_API_KEY=sk-...
+./quickstart.sh                    # or e.g. ./quickstart.sh multi_homogeneous
+```
+
+The settings are in [`configs/quickstart_openai.yaml`](configs/quickstart_openai.yaml)
+(change `models.agent.name` and its `pricing` entry to try another model). The
+results go to `results/quickstart_test_langgraph_<arm>/`, and an episode can be
+read as a transcript with
+`python scripts/tools/render_transcript.py results/<run>/episodes.jsonl --dry-run`.
+These runs use gpt-4o for the agents and the simulated customer, so their numbers
+are not comparable with the thesis's.
 
 ## Architectures
 
 | name in the code | name in the thesis | what it is |
 |---|---|---|
-| `single` | Single | one agent with every tool (τ-bench's own setup) |
+| `single` | Single | one agent with every tool |
 | `single_compact` | Trimming | the single agent, clearing old tool output once the context passes 12k tokens |
 | `multi_homogeneous` | Supervisor | a supervisor that talks to the customer and delegates to a lookup worker and a transaction worker |
 | `multi_fanout` | Fan-out | the supervisor, splitting each lookup into one-entity tasks, each given to its own lookup worker |
@@ -87,28 +108,30 @@ apart in `episodes_infra.jsonl`, never scored, and rerun by `--resume`.
 
 | runs | plan | harness commit |
 |---|---|---|
-| the thesis run plan (69 runs, `thesis_t*`) | `shell_scripts/plans/thesis.txt` | `38cee38` (first night), `2885c52` (the rest) |
-| the reasoning ablation (`reason_t*`) | `shell_scripts/plans/reasoning.txt` | `a9de2f1` |
-| the heterogeneous cell, 9B workers (`probe9b_*`) | `configs/probe_hetero_9b.yaml`, see below | `a9de2f1` |
+| the thesis run plan (69 runs, `thesis_t*`) | `shell_scripts/plans/thesis.txt` | `36d9caf` (first night), `82a479a` (the rest) |
+| the reasoning ablation (`reason_t*`) | `shell_scripts/plans/reasoning.txt` | `55c36d4` |
+| the heterogeneous cell, 9B workers (`probe9b_*`) | `configs/probe_hetero_9b.yaml`, see below | `55c36d4` |
 
-`a9de2f1` adds the reasoning switch (`--reasoning`) and the empty-message nudge
+`55c36d4` adds the reasoning switch (`--reasoning`) and the empty-message nudge
 (`--nudge-empty`) to the harness of the plan; with both at their defaults it
 behaves as in the plan. The harness in this repository behaves exactly as at
-`a9de2f1`. The later
-changes add the analysis scripts and this README, pin τ-bench to commit
-`59a200c` (the one every run used), shorten comments and docstrings, and let
-three shell scripts print their usage text whatever its length.
+`55c36d4`. The later changes add the analysis scripts, the quick start, the
+published runs and this README; remove the configurations and scripts of the
+exploratory phase; pin τ-bench to commit `59a200c` (the one every run used);
+shorten comments and docstrings; and let three shell scripts print their usage
+text whatever its length.
 
 Each run records the harness commit that ran it in its `config.yaml`. Before
-publication one commit message in this history was edited, which gave every
-later commit a new hash; no file changed. The hashes recorded in the run logs,
-and cited in the thesis, map to this repository as follows:
+publication, this history was rewritten to remove private working notes and logs
+and to edit one commit message. No code changed, but every commit has a new
+hash; the hashes recorded in the run logs, and cited in the thesis, map to this
+repository as follows:
 
 | recorded | here |
 |---|---|
-| `c064278` | `38cee38` |
-| `8c5eace` | `2885c52` |
-| `c22c4ae` | `a9de2f1` |
+| `c064278` | `36d9caf` |
+| `8c5eace` | `82a479a` |
+| `c22c4ae` | `55c36d4` |
 
 A plan runs unattended, night by night, and resumes where it stopped:
 
@@ -137,6 +160,36 @@ python scripts/sweep.py configs/probe_hetero_9b.yaml --arms multi_homogeneous \
 
 (trials 2 and 3 with the prefixes `probe9b_t2_` and `probe9b_t3_`).
 
+## The thesis runs
+
+[`data/`](data/) holds every run behind the thesis, one folder per run: the 69
+runs of the plan (`thesis_t*`), the 30 of the reasoning ablation (`reason_t*`)
+and the three trials of the heterogeneous cell (`probe9b_*`), 11 145 episodes in
+all. Each folder holds the run's `config.yaml` (with the harness commit that ran
+it), its `summary.json`, and `episodes/`, with one JSON file per episode,
+numbered in the order the episodes were logged:
+
+```
+data/thesis_t3_test_langgraph_multi_handoff/episodes/0036_task_040.json
+```
+
+An episode records its `reward` and how it ended (`terminated_by`), tau-bench's
+own breakdown of the reward (`reward_info`), its tokens, cost and wall time
+(`metrics`), every model call (`calls`), and the full `trajectory`: every
+message, every tool call with its arguments and result, and every delegation or
+handoff. A run's name gives its cell:
+
+```
+thesis_t<trial>_[airline_]test_<framework>_<arm>[_pad<tokens>]
+reason_t<trial>_test_<framework>_<arm>[_pad<tokens>]_r<keep|drop>[_nudge]
+probe9b_[t2_|t3_]test_langgraph_multi_homogeneous_rkeep
+```
+
+where `single_compact` is Trimming, no `_pad` means no padding, and the thesis
+plan ran each framework's default reasoning mode. The simulated customers are a
+language model playing tau-bench's task instructions, so their names and email
+addresses are invented; error tracebacks show the file paths of the GPU machine.
+
 ## Analysis
 
 Every number in the thesis is computed from the logged episodes by a script in
@@ -152,9 +205,16 @@ Every number in the thesis is computed from the logged episodes by a script in
 | `thesis_details.py` | further per-cell details (call counts, prompt sizes, times) |
 | `check_partition.py` | checks that the tool partition is complete and correctly placed |
 | `render_transcript.py` | one episode as a readable transcript |
+| `unpack_runs.py` | rebuilds `results/<run>/episodes.jsonl` from `data/` |
 
-The scripts read `results/`. The episode logs themselves are not part of this
-repository; they are available from the author on request.
+The scripts read `results/<run>/episodes.jsonl`, the format the harness writes.
+To run them on the published runs, rebuild those files first; they come out
+byte for byte as the runs logged them:
+
+```bash
+python scripts/tools/unpack_runs.py
+python scripts/tools/thesis_figures.py --out figures
+```
 
 ## Tests
 
@@ -180,10 +240,12 @@ src/harness/
                      roles, tool partition, policy slicing, prompts and limits
 scripts/             run.py (one cell), sweep.py (many cells), tools/ (analysis)
 configs/             thesis_retail.yaml and thesis_airline.yaml (the thesis runs),
-                     retail_dev.yaml (prompt development), smoke tests, and the
-                     configurations of the exploratory phase
+                     probe_hetero_9b.yaml (the heterogeneous cell),
+                     quickstart_openai.yaml (the quick start)
 shell_scripts/       the vLLM container, the run plans and the night scheduler
+data/                every episode of the thesis runs, one file each
 tests/               the offline test suite
+quickstart.sh        the quick start with your own OpenAI key
 ```
 
 ## License

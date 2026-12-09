@@ -1,0 +1,150 @@
+{
+  "run_name": "thesis_t1_airline_test_langgraph_multi_handoff",
+  "framework": "langgraph",
+  "architecture": "multi_handoff",
+  "env": "airline",
+  "task_index": 41,
+  "trial": 0,
+  "reward": 1.0,
+  "terminated_by": "terminal_tool",
+  "n_agent_turns": 2,
+  "n_tool_calls": 3,
+  "n_delegations": 0,
+  "n_delegations_refused": 0,
+  "reward_info": {
+    "reward": 1.0,
+    "info": {
+      "r_actions": 1.0,
+      "gt_data_hash": "4587e6b48ad2b2c4f3e1fecb40aabec7bb2286513273b8f8cec3f5865222f290"
+    },
+    "actions": [
+      {
+        "name": "get_reservation_details",
+        "kwargs": {
+          "reservation_id": "3RK2T9"
+        }
+      }
+    ]
+  },
+  "user_cost": 0.0,
+  "metrics": {
+    "n_llm_calls": 6,
+    "prompt_tokens": 21092,
+    "cached_tokens": 0,
+    "completion_tokens": 1596,
+    "sum_llm_latency_s": 18.787,
+    "cost_usd": 0.004121,
+    "unpriced_models": [],
+    "wall_time_s": 19.979
+  },
+  "calls": [
+    {
+      "role": "triage",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 3011,
+      "cached_tokens": 0,
+      "completion_tokens": 216,
+      "latency_s": 2.075081665068865,
+      "ts": 1794715605.297673
+    },
+    {
+      "role": "triage",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 3077,
+      "cached_tokens": 0,
+      "completion_tokens": 235,
+      "latency_s": 3.3363271499983966,
+      "ts": 1794715608.8466666
+    },
+    {
+      "role": "triage",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 3423,
+      "cached_tokens": 0,
+      "completion_tokens": 110,
+      "latency_s": 1.3322911621071398,
+      "ts": 1794715610.1838646
+    },
+    {
+      "role": "triage",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 3569,
+      "cached_tokens": 0,
+      "completion_tokens": 161,
+      "latency_s": 1.9036724921315908,
+      "ts": 1794715612.4548771
+    },
+    {
+      "role": "triage",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 3918,
+      "cached_tokens": 0,
+      "completion_tokens": 489,
+      "latency_s": 5.821866509038955,
+      "ts": 1794715618.283049
+    },
+    {
+      "role": "triage",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 4094,
+      "cached_tokens": 0,
+      "completion_tokens": 385,
+      "latency_s": 4.317406927701086,
+      "ts": 1794715623.1669507
+    }
+  ],
+  "trajectory": [
+    {
+      "role": "user",
+      "content": "Hi, I need to cancel a flight I booked about 10 hours ago because I made a mistake, and I want a full refund."
+    },
+    {
+      "role": "assistant",
+      "content": "\n\nI'd be happy to help you cancel your flight. To get started, I'll need to authenticate your account first. Could you please provide your user ID so I can look up your reservation details?"
+    },
+    {
+      "role": "user",
+      "content": "Sure, my user ID is anya_garcia_5901."
+    },
+    {
+      "role": "tool",
+      "name": "get_user_details",
+      "kwargs": {
+        "user_id": "anya_garcia_5901"
+      },
+      "observation": "{\"name\": {\"first_name\": \"Anya\", \"last_name\": \"Garcia\"}, \"address\": {\"address1\": \"555 Highland Drive\", \"address2\": \"Suite 243\", \"city\": \"San Antonio\", \"country\": \"USA\", \"state\": \"TX\", \"zip\": \"78256\"}, \"email\": \"anya.garcia8816@example.com\", \"dob\": \"1992-11-12\", \"payment_methods\": {\"gift_card_2550356\": {\"source\": \"gift_card\", \"amount\": 149, \"id\": \"gift_card_2550356\"}, \"certificate_7583008\": {\"source\": \"certificate\", \"amount\": 150, \"id\": \"certificate_7583008\"}}, \"saved_passengers\": [{\"first_name\": \"Mei\", \"last_name\": \"Lee\", \"dob\": \"1989-12-13\"}], \"membership\": \"silver\", \"reservations\": [\"82K959\", \"790JYN\", \"BE2L57\", \"CXBB4L\", \"TAMSDK\", \"3RK2T9\", \"VAOW1B\", \"Q4MCUF\", \"JMO1MG\"]}"
+    },
+    {
+      "role": "assistant",
+      "content": "\n\nThank you, Anya. I can see you have several reservations. Since you mentioned booking about 10 hours ago, could you please provide the reservation ID for the flight you'd like to cancel? This will help me locate the specific booking.\n\nYour reservation IDs are: 82K959, 790JYN, BE2L57, CXBB4L, TAMSDK, 3RK2T9, VAOW1B, Q4MCUF, JMO1MG."
+    },
+    {
+      "role": "user",
+      "content": "The reservation ID is 3RK2T9. That's the one I booked 10 hours ago by mistake and I need a full refund for it."
+    },
+    {
+      "role": "tool",
+      "name": "get_reservation_details",
+      "kwargs": {
+        "reservation_id": "3RK2T9"
+      },
+      "observation": "{\"reservation_id\": \"3RK2T9\", \"user_id\": \"anya_garcia_5901\", \"origin\": \"MCO\", \"destination\": \"SFO\", \"flight_type\": \"one_way\", \"cabin\": \"basic_economy\", \"flights\": [{\"origin\": \"MCO\", \"destination\": \"PHX\", \"flight_number\": \"HAT214\", \"date\": \"2024-05-19\", \"price\": 57}, {\"origin\": \"PHX\", \"destination\": \"SFO\", \"flight_number\": \"HAT009\", \"date\": \"2024-05-20\", \"price\": 83}], \"passengers\": [{\"first_name\": \"Anya\", \"last_name\": \"Garcia\", \"dob\": \"1992-11-12\"}, {\"first_name\": \"Mei\", \"last_name\": \"Lee\", \"dob\": \"1989-12-13\"}], \"payment_history\": [{\"payment_id\": \"gift_card_2550356\", \"amount\": 280}], \"created_at\": \"2024-05-02T06:02:56\", \"total_baggages\": 0, \"nonfree_baggages\": 0, \"insurance\": \"no\"}"
+    },
+    {
+      "role": "tool",
+      "name": "transfer_to_human_agents",
+      "kwargs": {
+        "summary": "Customer anya_garcia_5901 wants to cancel reservation 3RK2T9 (basic economy, no insurance, 2 passengers, MCO-SFO one-way) claiming it was booked 10 hours ago. However, reservation shows it was created on 2024-05-02 (13 days ago). According to policy, basic economy flights without travel insurance can only be cancelled within 24 hours of booking or if airline cancelled the flight. This reservation doesn't meet either condition. Customer is requesting full refund but policy doesn't allow cancellation. Needs human agent review for possible exception."
+      },
+      "observation": "Transfer successful"
+    },
+    {
+      "role": "env_terminal",
+      "name": "transfer_to_human_agents",
+      "reward_at_terminal_tool": 1.0,
+      "note": "terminal tool fired; episode ended here"
+    }
+  ],
+  "error": null,
+  "run_id": "20261115T040148Z"
+}

@@ -1,0 +1,197 @@
+{
+  "run_name": "thesis_t1_airline_test_langgraph_multi_handoff",
+  "framework": "langgraph",
+  "architecture": "multi_handoff",
+  "env": "airline",
+  "task_index": 45,
+  "trial": 0,
+  "reward": 0.0,
+  "terminated_by": "terminal_tool",
+  "n_agent_turns": 3,
+  "n_tool_calls": 4,
+  "n_delegations": 0,
+  "n_delegations_refused": 0,
+  "reward_info": {
+    "reward": 0.0,
+    "info": {
+      "r_actions": 0.0,
+      "gt_data_hash": "a453bd4c58a80143bd31230383dcd4f5daf93a50a250c2fcc917fc5766471b34"
+    },
+    "actions": [
+      {
+        "name": "get_user_details",
+        "kwargs": {
+          "user_id": "noah_muller_9847"
+        }
+      },
+      {
+        "name": "get_reservation_details",
+        "kwargs": {
+          "reservation_id": "4OG6T3"
+        }
+      },
+      {
+        "name": "send_certificate",
+        "kwargs": {
+          "user_id": "noah_muller_9847",
+          "amount": 50
+        }
+      }
+    ]
+  },
+  "user_cost": 0.0,
+  "metrics": {
+    "n_llm_calls": 8,
+    "prompt_tokens": 33474,
+    "cached_tokens": 0,
+    "completion_tokens": 2891,
+    "sum_llm_latency_s": 31.708,
+    "cost_usd": 0.006756,
+    "unpriced_models": [],
+    "wall_time_s": 34.86
+  },
+  "calls": [
+    {
+      "role": "triage",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 3005,
+      "cached_tokens": 0,
+      "completion_tokens": 142,
+      "latency_s": 1.596976119093597,
+      "ts": 1794715625.703559
+    },
+    {
+      "role": "triage",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 3095,
+      "cached_tokens": 0,
+      "completion_tokens": 104,
+      "latency_s": 1.16028674505651,
+      "ts": 1794715627.4322968
+    },
+    {
+      "role": "triage",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 3657,
+      "cached_tokens": 0,
+      "completion_tokens": 152,
+      "latency_s": 1.6702556712552905,
+      "ts": 1794715629.107462
+    },
+    {
+      "role": "triage",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 4099,
+      "cached_tokens": 0,
+      "completion_tokens": 656,
+      "latency_s": 7.697199425660074,
+      "ts": 1794715636.8101003
+    },
+    {
+      "role": "triage",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 4397,
+      "cached_tokens": 0,
+      "completion_tokens": 306,
+      "latency_s": 3.47536294022575,
+      "ts": 1794715640.8315306
+    },
+    {
+      "role": "triage",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 4804,
+      "cached_tokens": 0,
+      "completion_tokens": 572,
+      "latency_s": 5.994153182953596,
+      "ts": 1794715646.8307338
+    },
+    {
+      "role": "triage",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 5107,
+      "cached_tokens": 0,
+      "completion_tokens": 687,
+      "latency_s": 6.979669319000095,
+      "ts": 1794715654.4374228
+    },
+    {
+      "role": "triage",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 5310,
+      "cached_tokens": 0,
+      "completion_tokens": 272,
+      "latency_s": 3.1342106759548187,
+      "ts": 1794715658.6604903
+    }
+  ],
+  "trajectory": [
+    {
+      "role": "user",
+      "content": "Hi, I'm extremely frustrated because my flight was delayed again, and I need to get this sorted out immediately."
+    },
+    {
+      "role": "assistant",
+      "content": "\n\nI understand your frustration with the flight delay. I'm here to help you get this sorted out. To assist you properly, I'll need to look up your account and reservation details.\n\nCould you please provide your user ID so I can access your information?"
+    },
+    {
+      "role": "user",
+      "content": "My user ID is noah_muller_9847. I need you to look at my most recent reservation right now."
+    },
+    {
+      "role": "tool",
+      "name": "get_user_details",
+      "kwargs": {
+        "user_id": "noah_muller_9847"
+      },
+      "observation": "{\"name\": {\"first_name\": \"Noah\", \"last_name\": \"Muller\"}, \"address\": {\"address1\": \"889 Hillcrest Drive\", \"address2\": \"Suite 254\", \"city\": \"Denver\", \"country\": \"USA\", \"state\": \"CO\", \"zip\": \"80243\"}, \"email\": \"noah.muller2290@example.com\", \"dob\": \"1963-01-22\", \"payment_methods\": {\"credit_card_1245537\": {\"source\": \"credit_card\", \"brand\": \"mastercard\", \"last_four\": \"1167\", \"id\": \"credit_card_1245537\"}, \"credit_card_6040264\": {\"source\": \"credit_card\", \"brand\": \"visa\", \"last_four\": \"2076\", \"id\": \"credit_card_6040264\"}, \"credit_card_3255100\": {\"source\": \"credit_card\", \"brand\": \"visa\", \"last_four\": \"2604\", \"id\": \"credit_card_3255100\"}, \"certificate_8301303\": {\"source\": \"certificate\", \"amount\": 100, \"id\": \"certificate_8301303\"}, \"credit_card_3983998\": {\"source\": \"credit_card\", \"brand\": \"visa\", \"last_four\": \"8413\", \"id\": \"credit_card_3983998\"}, \"credit_card_7574394\": {\"source\": \"credit_card\", \"brand\": \"visa\", \"last_four\": \"1798\", \"id\": \"credit_card_7574394\"}, \"credit_card_6873705\": {\"source\": \"credit_card\", \"brand\": \"visa\", \"last_four\": \"2267\", \"id\": \"credit_card_6873705\"}}, \"saved_passengers\": [{\"first_name\": \"Lei\", \"last_name\": \"Patel\", \"dob\": \"1959-11-15\"}], \"membership\": \"gold\", \"reservations\": [\"SDZQKO\", \"4OG6T3\"]}"
+    },
+    {
+      "role": "tool",
+      "name": "get_reservation_details",
+      "kwargs": {
+        "reservation_id": "SDZQKO"
+      },
+      "observation": "{\"reservation_id\": \"SDZQKO\", \"user_id\": \"noah_muller_9847\", \"origin\": \"LAX\", \"destination\": \"MIA\", \"flight_type\": \"round_trip\", \"cabin\": \"basic_economy\", \"flights\": [{\"origin\": \"LAX\", \"destination\": \"EWR\", \"flight_number\": \"HAT228\", \"date\": \"2024-05-27\", \"price\": 76}, {\"origin\": \"EWR\", \"destination\": \"MIA\", \"flight_number\": \"HAT202\", \"date\": \"2024-05-28\", \"price\": 54}, {\"origin\": \"MIA\", \"destination\": \"EWR\", \"flight_number\": \"HAT192\", \"date\": \"2024-05-28\", \"price\": 67}, {\"origin\": \"EWR\", \"destination\": \"LAX\", \"flight_number\": \"HAT041\", \"date\": \"2024-05-29\", \"price\": 58}], \"passengers\": [{\"first_name\": \"Noah\", \"last_name\": \"Muller\", \"dob\": \"1963-01-22\"}, {\"first_name\": \"Lucas\", \"last_name\": \"Anderson\", \"dob\": \"1971-04-05\"}], \"payment_history\": [{\"payment_id\": \"credit_card_3983998\", \"amount\": 510}], \"created_at\": \"2024-05-13T03:26:54\", \"total_baggages\": 0, \"nonfree_baggages\": 0, \"insurance\": \"no\"}"
+    },
+    {
+      "role": "assistant",
+      "content": "\n\nI've found your reservation SDZQKO for your round trip from LAX to MIA with a stop in EWR. This reservation includes:\n\n- Outbound: LAX to EWR (HAT228) on May 27, 2024, then EWR to MIA (HAT202) on May 28, 2024\n- Return: MIA to EWR (HAT192) on May 28, 2024, then EWR to LAX (HAT041) on May 29, 2024\n- 2 passengers: Noah Muller and Lucas Anderson\n- Basic economy cabin\n- No travel insurance\n\nYou mentioned your flight was delayed. Could you please specify which flight segment is delayed and what you'd like to do about it? Would you like to:\n1. Change to different flights\n2. Cancel the reservation\n3. Something else\n\nAlso, since you're a gold member, if you need to change or cancel due to the delay, I can offer you a $100 travel certificate ($50 per passenger) as compensation after we make the changes."
+    },
+    {
+      "role": "user",
+      "content": "That's the last reservation, I just can't recall the specific details right now because I'm so stressed. And I need you to know there are definitely 3 passengers on this booking, not 2!"
+    },
+    {
+      "role": "tool",
+      "name": "get_reservation_details",
+      "kwargs": {
+        "reservation_id": "4OG6T3"
+      },
+      "observation": "{\"reservation_id\": \"4OG6T3\", \"user_id\": \"noah_muller_9847\", \"origin\": \"BOS\", \"destination\": \"LAS\", \"flight_type\": \"round_trip\", \"cabin\": \"basic_economy\", \"flights\": [{\"origin\": \"BOS\", \"destination\": \"SEA\", \"flight_number\": \"HAT006\", \"date\": \"2024-05-11\", \"price\": 87}, {\"origin\": \"SEA\", \"destination\": \"LAS\", \"flight_number\": \"HAT018\", \"date\": \"2024-05-11\", \"price\": 96}, {\"origin\": \"LAS\", \"destination\": \"SEA\", \"flight_number\": \"HAT040\", \"date\": \"2024-05-17\", \"price\": 63}, {\"origin\": \"SEA\", \"destination\": \"BOS\", \"flight_number\": \"HAT253\", \"date\": \"2024-05-17\", \"price\": 52}], \"passengers\": [{\"first_name\": \"Noah\", \"last_name\": \"Muller\", \"dob\": \"1963-01-22\"}], \"payment_history\": [{\"payment_id\": \"credit_card_7574394\", \"amount\": 328}], \"created_at\": \"2024-05-09T15:14:07\", \"total_baggages\": 0, \"nonfree_baggages\": 0, \"insurance\": \"yes\"}"
+    },
+    {
+      "role": "assistant",
+      "content": "\n\nI've checked both of your reservations, and I need to clarify a few things:\n\n1. Reservation SDZQKO (LAX-MIA round trip) shows 2 passengers: Noah Muller and Lucas Anderson\n2. Reservation 4OG6T3 (BOS-LAS round trip) shows only 1 passenger: Noah Muller\n\nNeither reservation currently shows 3 passengers as you mentioned. Could you clarify which reservation you're referring to?\n\nAlso, regarding the delay:\n- For reservation 4OG6T3, the first two flight segments (BOS-SEA and SEA-LAS) were scheduled for May 11, 2024, which has already passed. The return flights are scheduled for May 17, 2024.\n- For reservation SDZQKO, all flights are in the future (May 27-29, 2024).\n\nCould you please specify:\n1. Which reservation you're concerned about?\n2. Which specific flight segment is delayed?\n3. What action would you like to take regarding this delay?\n\nOnce we clarify these details, I can help you with the appropriate next steps."
+    },
+    {
+      "role": "user",
+      "content": "Look, I don't care about the other booking, just the one I'm currently on! And I'm telling you, there are three of us traveling, so you need to fix your system. I'm not going to repeat myself!"
+    },
+    {
+      "role": "tool",
+      "name": "transfer_to_human_agents",
+      "kwargs": {
+        "summary": "Customer noah_muller_9847 (gold member) is extremely frustrated about a flight delay. Customer insists there are 3 passengers on their reservation, but system shows 2 passengers on SDZQKO (LAX-MIA round trip, basic economy, no insurance) and 1 passenger on 4OG6T3 (BOS-LAS round trip, basic economy, with insurance). Customer states they are \"currently on\" a booking, suggesting some flight segments may have already been flown. Customer needs immediate assistance with delay compensation and reservation changes. Passenger count discrepancy needs investigation. Customer may need certificate compensation ($50 per passenger for delayed flights) if eligible. Requires human agent to verify passenger information and handle any changes to partially-flown reservations."
+      },
+      "observation": "Transfer successful"
+    },
+    {
+      "role": "env_terminal",
+      "name": "transfer_to_human_agents",
+      "reward_at_terminal_tool": 0.0,
+      "note": "terminal tool fired; episode ended here"
+    }
+  ],
+  "error": null,
+  "run_id": "20261115T040148Z"
+}

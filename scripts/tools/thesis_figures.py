@@ -26,7 +26,6 @@ from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from analyze_test_runs import mcnemar_exact  # noqa: E402
 from classify_failures import classify  # noqa: E402
 
 RESULTS = Path("results")
@@ -43,7 +42,7 @@ PAD_TOOLS = {"get_user_details", "get_order_details", "get_product_details",
              "list_all_product_types",                      # retail (config.ContextLoad)
              "get_reservation_details", "list_all_airports"}  # airline
 
-# label, colour (as report_figures.py), mark; ordered so that neighbouring
+# label, colour, mark; ordered so that neighbouring
 # colours stay easy to tell apart
 ARMS = {
     "single":            ("Single", "2A78D6", "*"),
@@ -186,6 +185,14 @@ def cells(levels=LEVELS, fw: str = "langgraph", domain: str = "retail", arms=ARM
 
 
 # --- statistics -----------------------------------------------------------------
+
+def mcnemar_exact(b: int, c: int) -> float:
+    """Two-sided exact McNemar p-value from the two discordant counts."""
+    n, k = b + c, min(b, c)
+    if n == 0:
+        return 1.0
+    return min(1.0, 2 * sum(math.comb(n, i) for i in range(k + 1)) / 2 ** n)
+
 
 def pct(eps: list[dict], pred) -> float:
     return 100 * sum(1 for e in eps if pred(e)) / len(eps) if eps else 0.0

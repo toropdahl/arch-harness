@@ -1,0 +1,126 @@
+{
+  "run_name": "thesis_t3_airline_test_langgraph_multi_handoff",
+  "framework": "langgraph",
+  "architecture": "multi_handoff",
+  "env": "airline",
+  "task_index": 44,
+  "trial": 0,
+  "reward": 1.0,
+  "terminated_by": "user_stop",
+  "n_agent_turns": 2,
+  "n_tool_calls": 2,
+  "n_delegations": 0,
+  "n_delegations_refused": 0,
+  "reward_info": {
+    "reward": 1.0,
+    "info": {
+      "r_outputs": 1.0,
+      "outputs": {
+        "4": true
+      }
+    },
+    "actions": [
+      {
+        "name": "get_reservation_details",
+        "kwargs": {
+          "reservation_id": "JMO1MG"
+        }
+      },
+      {
+        "name": "get_user_details",
+        "kwargs": {
+          "user_id": "anya_garcia_5901"
+        }
+      }
+    ]
+  },
+  "user_cost": 0.0,
+  "metrics": {
+    "n_llm_calls": 4,
+    "prompt_tokens": 13843,
+    "cached_tokens": 0,
+    "completion_tokens": 636,
+    "sum_llm_latency_s": 8.008,
+    "cost_usd": 0.002458,
+    "unpriced_models": [],
+    "wall_time_s": 10.538
+  },
+  "calls": [
+    {
+      "role": "triage",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 3034,
+      "cached_tokens": 0,
+      "completion_tokens": 156,
+      "latency_s": 1.550433478783816,
+      "ts": 1794736705.9268396
+    },
+    {
+      "role": "triage",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 3332,
+      "cached_tokens": 0,
+      "completion_tokens": 37,
+      "latency_s": 0.7189661329612136,
+      "ts": 1794736706.6503308
+    },
+    {
+      "role": "triage",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 3678,
+      "cached_tokens": 0,
+      "completion_tokens": 356,
+      "latency_s": 4.5418394431471825,
+      "ts": 1794736711.204248
+    },
+    {
+      "role": "triage",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 3799,
+      "cached_tokens": 0,
+      "completion_tokens": 87,
+      "latency_s": 1.1965523809194565,
+      "ts": 1794736712.6535263
+    }
+  ],
+  "trajectory": [
+    {
+      "role": "user",
+      "content": "Hi, I need to know exactly how many suitcases I can take on my next flight. My confirmation number is JMO1MG, and I'm pretty sure I'm a gold member. Just give me the total number of bags in digits, please."
+    },
+    {
+      "role": "tool",
+      "name": "get_reservation_details",
+      "kwargs": {
+        "reservation_id": "JMO1MG"
+      },
+      "observation": "{\"reservation_id\": \"JMO1MG\", \"user_id\": \"anya_garcia_5901\", \"origin\": \"DEN\", \"destination\": \"MIA\", \"flight_type\": \"one_way\", \"cabin\": \"economy\", \"flights\": [{\"origin\": \"DEN\", \"destination\": \"MIA\", \"flight_number\": \"HAT255\", \"date\": \"2024-05-16\", \"price\": 149}], \"passengers\": [{\"first_name\": \"Anya\", \"last_name\": \"Garcia\", \"dob\": \"1992-11-12\"}, {\"first_name\": \"Raj\", \"last_name\": \"Jackson\", \"dob\": \"1956-03-09\"}], \"payment_history\": [{\"payment_id\": \"gift_card_2550356\", \"amount\": 358}], \"created_at\": \"2024-05-13T23:20:29\", \"total_baggages\": 1, \"nonfree_baggages\": 0, \"insurance\": \"yes\"}"
+    },
+    {
+      "role": "tool",
+      "name": "get_user_details",
+      "kwargs": {
+        "user_id": "anya_garcia_5901"
+      },
+      "observation": "{\"name\": {\"first_name\": \"Anya\", \"last_name\": \"Garcia\"}, \"address\": {\"address1\": \"555 Highland Drive\", \"address2\": \"Suite 243\", \"city\": \"San Antonio\", \"country\": \"USA\", \"state\": \"TX\", \"zip\": \"78256\"}, \"email\": \"anya.garcia8816@example.com\", \"dob\": \"1992-11-12\", \"payment_methods\": {\"gift_card_2550356\": {\"source\": \"gift_card\", \"amount\": 149, \"id\": \"gift_card_2550356\"}, \"certificate_7583008\": {\"source\": \"certificate\", \"amount\": 150, \"id\": \"certificate_7583008\"}}, \"saved_passengers\": [{\"first_name\": \"Mei\", \"last_name\": \"Lee\", \"dob\": \"1989-12-13\"}], \"membership\": \"silver\", \"reservations\": [\"82K959\", \"790JYN\", \"BE2L57\", \"CXBB4L\", \"TAMSDK\", \"3RK2T9\", \"VAOW1B\", \"Q4MCUF\", \"JMO1MG\"]}"
+    },
+    {
+      "role": "assistant",
+      "content": "\n\nBased on your reservation JMO1MG, I can see you have 2 passengers in economy class. However, I notice your membership status is silver, not gold as you mentioned.\n\nFor silver members with economy class, you get 2 free checked bags per passenger. With 2 passengers, you can take a total of 4 free checked bags.\n\nYour reservation currently shows 1 total baggage checked, which is within your allowance.\n\nThe total number of bags you can take is 4."
+    },
+    {
+      "role": "user",
+      "content": "Okay, so the total is 4? Please confirm just the number 4."
+    },
+    {
+      "role": "assistant",
+      "content": "\n\n4"
+    },
+    {
+      "role": "user",
+      "content": "###STOP###"
+    }
+  ],
+  "error": null,
+  "run_id": "20261115T095057Z"
+}

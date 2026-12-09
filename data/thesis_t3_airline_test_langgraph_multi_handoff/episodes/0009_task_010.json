@@ -1,0 +1,175 @@
+{
+  "run_name": "thesis_t3_airline_test_langgraph_multi_handoff",
+  "framework": "langgraph",
+  "architecture": "multi_handoff",
+  "env": "airline",
+  "task_index": 10,
+  "trial": 0,
+  "reward": 0.0,
+  "terminated_by": "terminal_tool",
+  "n_agent_turns": 0,
+  "n_tool_calls": 4,
+  "n_delegations": 0,
+  "n_delegations_refused": 0,
+  "reward_info": {
+    "reward": 0.0,
+    "info": {
+      "r_actions": 0.0,
+      "gt_data_hash": "ee62d975ca00d58d3eb7c78c21f42a9b2ec978325909f7c79c0cea014fd5071c"
+    },
+    "actions": [
+      {
+        "name": "cancel_reservation",
+        "kwargs": {
+          "reservation_id": "H9ZU1C"
+        }
+      },
+      {
+        "name": "book_reservation",
+        "kwargs": {
+          "user_id": "mia_kim_4397",
+          "origin": "JFK",
+          "destination": "SEA",
+          "flight_type": "round_trip",
+          "cabin": "basic_economy",
+          "flights": [
+            {
+              "flight_number": "HAT069",
+              "date": "2024-05-20"
+            },
+            {
+              "flight_number": "HAT276",
+              "date": "2024-05-25"
+            }
+          ],
+          "passengers": [
+            {
+              "first_name": "Mia",
+              "last_name": "Kim",
+              "dob": "1965-06-09"
+            }
+          ],
+          "payment_methods": [
+            {
+              "payment_id": "gift_card_7359776",
+              "amount": 39
+            },
+            {
+              "payment_id": "gift_card_7773485",
+              "amount": 67
+            }
+          ],
+          "total_baggages": 1,
+          "nonfree_baggages": 0,
+          "insurance": "no"
+        }
+      }
+    ]
+  },
+  "user_cost": 0.0,
+  "metrics": {
+    "n_llm_calls": 5,
+    "prompt_tokens": 18435,
+    "cached_tokens": 0,
+    "completion_tokens": 2728,
+    "sum_llm_latency_s": 36.463,
+    "cost_usd": 0.004402,
+    "unpriced_models": [],
+    "wall_time_s": 37.14
+  },
+  "calls": [
+    {
+      "role": "triage",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 3023,
+      "cached_tokens": 0,
+      "completion_tokens": 227,
+      "latency_s": 3.033271888270974,
+      "ts": 1794736325.9774597
+    },
+    {
+      "role": "triage",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 3404,
+      "cached_tokens": 0,
+      "completion_tokens": 342,
+      "latency_s": 5.141979174222797,
+      "ts": 1794736331.1321132
+    },
+    {
+      "role": "triage",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 3712,
+      "cached_tokens": 0,
+      "completion_tokens": 628,
+      "latency_s": 9.468227840960026,
+      "ts": 1794736340.6050508
+    },
+    {
+      "role": "triage",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 4038,
+      "cached_tokens": 0,
+      "completion_tokens": 1113,
+      "latency_s": 13.423547368962318,
+      "ts": 1794736354.0343156
+    },
+    {
+      "role": "triage",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 4258,
+      "cached_tokens": 0,
+      "completion_tokens": 418,
+      "latency_s": 5.39633778994903,
+      "ts": 1794736360.0460124
+    }
+  ],
+  "trajectory": [
+    {
+      "role": "user",
+      "content": "Hi, I'm Mia Kim. I need to remove someone named Ethan from my reservation H9ZU1C. If that's not possible, I'd like to cancel it and rebook myself."
+    },
+    {
+      "role": "tool",
+      "name": "get_reservation_details",
+      "kwargs": {
+        "reservation_id": "H9ZU1C"
+      },
+      "observation": "{\"reservation_id\": \"H9ZU1C\", \"user_id\": \"mia_kim_4397\", \"origin\": \"MIA\", \"destination\": \"IAH\", \"flight_type\": \"one_way\", \"cabin\": \"economy\", \"flights\": [{\"origin\": \"MIA\", \"destination\": \"EWR\", \"flight_number\": \"HAT192\", \"date\": \"2024-05-24\", \"price\": 174}, {\"origin\": \"EWR\", \"destination\": \"IAH\", \"flight_number\": \"HAT166\", \"date\": \"2024-05-25\", \"price\": 125}], \"passengers\": [{\"first_name\": \"James\", \"last_name\": \"Moore\", \"dob\": \"1977-02-03\"}, {\"first_name\": \"Ethan\", \"last_name\": \"Lopez\", \"dob\": \"1991-11-04\"}, {\"first_name\": \"Amelia\", \"last_name\": \"Sanchez\", \"dob\": \"1968-08-24\"}], \"payment_history\": [{\"payment_id\": \"gift_card_7359776\", \"amount\": 897}], \"created_at\": \"2024-05-01T04:50:18\", \"total_baggages\": 0, \"nonfree_baggages\": 0, \"insurance\": \"no\"}"
+    },
+    {
+      "role": "tool",
+      "name": "get_user_details",
+      "kwargs": {
+        "user_id": "mia_kim_4397"
+      },
+      "observation": "{\"name\": {\"first_name\": \"Mia\", \"last_name\": \"Kim\"}, \"address\": {\"address1\": \"681 Cedar Street\", \"address2\": \"Suite 847\", \"city\": \"Washington\", \"country\": \"USA\", \"state\": \"DC\", \"zip\": \"20017\"}, \"email\": \"mia.kim6850@example.com\", \"dob\": \"1965-06-09\", \"payment_methods\": {\"gift_card_7359776\": {\"source\": \"gift_card\", \"amount\": 39, \"id\": \"gift_card_7359776\"}, \"gift_card_7773485\": {\"source\": \"gift_card\", \"amount\": 203, \"id\": \"gift_card_7773485\"}}, \"saved_passengers\": [{\"first_name\": \"Ethan\", \"last_name\": \"Lopez\", \"dob\": \"1991-11-04\"}], \"membership\": \"silver\", \"reservations\": [\"C4GP7M\", \"XL2C75\", \"H9ZU1C\"]}"
+    },
+    {
+      "role": "tool",
+      "name": "search_direct_flight",
+      "kwargs": {
+        "origin": "MIA",
+        "destination": "EWR",
+        "date": "2024-05-24"
+      },
+      "observation": "[{\"flight_number\": \"HAT031\", \"origin\": \"MIA\", \"destination\": \"EWR\", \"scheduled_departure_time_est\": \"10:00:00\", \"scheduled_arrival_time_est\": \"13:00:00\", \"status\": \"available\", \"available_seats\": {\"basic_economy\": 18, \"economy\": 16, \"business\": 20}, \"prices\": {\"basic_economy\": 68, \"economy\": 162, \"business\": 492}}, {\"flight_number\": \"HAT192\", \"origin\": \"MIA\", \"destination\": \"EWR\", \"scheduled_departure_time_est\": \"23:00:00\", \"scheduled_arrival_time_est\": \"02:00:00+1\", \"status\": \"available\", \"available_seats\": {\"basic_economy\": 6, \"economy\": 16, \"business\": 0}, \"prices\": {\"basic_economy\": 77, \"economy\": 103, \"business\": 348}}]"
+    },
+    {
+      "role": "tool",
+      "name": "transfer_to_human_agents",
+      "kwargs": {
+        "summary": "User Mia Kim (user_id: mia_kim_4397) wants to remove passenger Ethan Lopez from reservation H9ZU1C. According to policy, modifying the number of passengers is not possible, even for human agents. User also requested to cancel and rebook if removal is not possible. However, cancellation is not possible because: reservation is economy class, no travel insurance, and booked on 2024-05-01 (past 24-hour window). Reservation details: one-way from MIA to IAH (via EWR), 3 passengers (James Moore, Ethan Lopez, Amelia Sanchez), economy cabin, no insurance, created 2024-05-01. User is silver member. Neither removing passenger nor cancelling reservation is possible per policy. User needs assistance with alternative solutions."
+      },
+      "observation": "Transfer successful"
+    },
+    {
+      "role": "env_terminal",
+      "name": "transfer_to_human_agents",
+      "reward_at_terminal_tool": 0.0,
+      "note": "terminal tool fired; episode ended here"
+    }
+  ],
+  "error": null,
+  "run_id": "20261115T095057Z"
+}

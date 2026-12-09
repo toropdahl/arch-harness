@@ -1,0 +1,263 @@
+{
+  "run_name": "thesis_t3_airline_test_langgraph_multi_handoff",
+  "framework": "langgraph",
+  "architecture": "multi_handoff",
+  "env": "airline",
+  "task_index": 6,
+  "trial": 0,
+  "reward": 1.0,
+  "terminated_by": "user_stop",
+  "n_agent_turns": 5,
+  "n_tool_calls": 5,
+  "n_delegations": 1,
+  "n_delegations_refused": 0,
+  "reward_info": {
+    "reward": 1.0,
+    "info": {
+      "r_actions": 1.0,
+      "gt_data_hash": "8a4a0713cf1e4c10fb11c801f60e733c6f39388e045c663418d874f9680bfe24"
+    },
+    "actions": [
+      {
+        "name": "update_reservation_flights",
+        "kwargs": {
+          "reservation_id": "M05KNL",
+          "cabin": "economy",
+          "flights": [
+            {
+              "flight_number": "HAT110",
+              "date": "2024-05-24"
+            },
+            {
+              "flight_number": "HAT172",
+              "date": "2024-05-24"
+            }
+          ],
+          "payment_id": "gift_card_8887175"
+        }
+      }
+    ]
+  },
+  "user_cost": 0.0,
+  "metrics": {
+    "n_llm_calls": 11,
+    "prompt_tokens": 52473,
+    "cached_tokens": 0,
+    "completion_tokens": 3587,
+    "sum_llm_latency_s": 52.027,
+    "cost_usd": 0.010023,
+    "unpriced_models": [],
+    "wall_time_s": 55.011
+  },
+  "calls": [
+    {
+      "role": "triage",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 2999,
+      "cached_tokens": 0,
+      "completion_tokens": 152,
+      "latency_s": 1.958253005053848,
+      "ts": 1794736262.0599809
+    },
+    {
+      "role": "triage",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 3075,
+      "cached_tokens": 0,
+      "completion_tokens": 88,
+      "latency_s": 1.5617721653543413,
+      "ts": 1794736263.8565223
+    },
+    {
+      "role": "triage",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 3376,
+      "cached_tokens": 0,
+      "completion_tokens": 154,
+      "latency_s": 3.0263244342058897,
+      "ts": 1794736266.8884933
+    },
+    {
+      "role": "triage",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 3697,
+      "cached_tokens": 0,
+      "completion_tokens": 331,
+      "latency_s": 5.951642771717161,
+      "ts": 1794736272.8467119
+    },
+    {
+      "role": "triage",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 3862,
+      "cached_tokens": 0,
+      "completion_tokens": 387,
+      "latency_s": 5.395124807022512,
+      "ts": 1794736278.7891333
+    },
+    {
+      "role": "triage",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 3941,
+      "cached_tokens": 0,
+      "completion_tokens": 92,
+      "latency_s": 1.3118696510791779,
+      "ts": 1794736280.113515
+    },
+    {
+      "role": "triage",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 6769,
+      "cached_tokens": 0,
+      "completion_tokens": 960,
+      "latency_s": 12.135660176631063,
+      "ts": 1794736292.2636802
+    },
+    {
+      "role": "triage",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 7075,
+      "cached_tokens": 0,
+      "completion_tokens": 427,
+      "latency_s": 5.782369907014072,
+      "ts": 1794736298.5929284
+    },
+    {
+      "role": "action",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 5492,
+      "cached_tokens": 0,
+      "completion_tokens": 334,
+      "latency_s": 5.148214767687023,
+      "ts": 1794736303.7501583
+    },
+    {
+      "role": "action",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 5943,
+      "cached_tokens": 0,
+      "completion_tokens": 493,
+      "latency_s": 6.688072741031647,
+      "ts": 1794736310.4483545
+    },
+    {
+      "role": "action",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 6244,
+      "cached_tokens": 0,
+      "completion_tokens": 169,
+      "latency_s": 3.0675201429985464,
+      "ts": 1794736313.9739237
+    }
+  ],
+  "trajectory": [
+    {
+      "role": "user",
+      "content": "Hi, I need to make a change to my upcoming trip from Atlanta to Philadelphia."
+    },
+    {
+      "role": "assistant",
+      "content": "\n\nI'd be happy to help you make changes to your upcoming trip from Atlanta to Philadelphia. To get started, I'll need to authenticate your account first.\n\nCould you please provide your user ID so I can look up your reservation details?"
+    },
+    {
+      "role": "user",
+      "content": "Sure, my user ID is aarav_garcia_1177."
+    },
+    {
+      "role": "tool",
+      "name": "get_user_details",
+      "kwargs": {
+        "user_id": "aarav_garcia_1177"
+      },
+      "observation": "{\"name\": {\"first_name\": \"Aarav\", \"last_name\": \"Garcia\"}, \"address\": {\"address1\": \"833 Highland Drive\", \"address2\": \"Suite 740\", \"city\": \"Denver\", \"country\": \"USA\", \"state\": \"CO\", \"zip\": \"80211\"}, \"email\": \"aarav.garcia6639@example.com\", \"dob\": \"1992-09-13\", \"payment_methods\": {\"certificate_7473723\": {\"source\": \"certificate\", \"amount\": 150, \"id\": \"certificate_7473723\"}, \"gift_card_8887175\": {\"source\": \"gift_card\", \"amount\": 35, \"id\": \"gift_card_8887175\"}}, \"saved_passengers\": [{\"first_name\": \"Lei\", \"last_name\": \"Ito\", \"dob\": \"1990-12-07\"}], \"membership\": \"gold\", \"reservations\": [\"M05KNL\", \"UHDAHF\"]}"
+    },
+    {
+      "role": "tool",
+      "name": "get_reservation_details",
+      "kwargs": {
+        "reservation_id": "M05KNL"
+      },
+      "observation": "{\"reservation_id\": \"M05KNL\", \"user_id\": \"aarav_garcia_1177\", \"origin\": \"ATL\", \"destination\": \"PHL\", \"flight_type\": \"one_way\", \"cabin\": \"business\", \"flights\": [{\"origin\": \"ATL\", \"destination\": \"ORD\", \"flight_number\": \"HAT227\", \"date\": \"2024-05-23\", \"price\": 1936}, {\"origin\": \"ORD\", \"destination\": \"PHL\", \"flight_number\": \"HAT139\", \"date\": \"2024-05-23\", \"price\": 851}], \"passengers\": [{\"first_name\": \"Aarav\", \"last_name\": \"Garcia\", \"dob\": \"1992-09-13\"}], \"payment_history\": [{\"payment_id\": \"gift_card_8887175\", \"amount\": 2787}], \"created_at\": \"2024-05-14T06:33:04\", \"total_baggages\": 0, \"nonfree_baggages\": 0, \"insurance\": \"no\"}"
+    },
+    {
+      "role": "assistant",
+      "content": "\n\nThank you, Aarav. I've found your reservation M05KNL for your one-way trip from Atlanta (ATL) to Philadelphia (PHL) on May 23, 2024, in business class with a connection in Chicago (ORD).\n\nWhat specific changes would you like to make to this reservation? You can:\n- Change your flight dates or times (keeping the same origin, destination, and trip type)\n- Change your cabin class\n- Add checked baggage\n- Modify passenger information\n\nPlease let me know what changes you'd like to make."
+    },
+    {
+      "role": "user",
+      "content": "I'd like to change my flight to the day after the original date, so May 24th. Also, I need to switch from business class to the cheapest economy option available for that day."
+    },
+    {
+      "role": "tool",
+      "name": "search_direct_flight",
+      "kwargs": {
+        "origin": "ATL",
+        "destination": "PHL",
+        "date": "2024-05-24"
+      },
+      "observation": "[]"
+    },
+    {
+      "role": "tool",
+      "name": "search_onestop_flight",
+      "kwargs": {
+        "origin": "ATL",
+        "destination": "PHL",
+        "date": "2024-05-24"
+      },
+      "observation": "[[{\"flight_number\": \"HAT110\", \"origin\": \"ATL\", \"destination\": \"LGA\", \"scheduled_departure_time_est\": \"14:00:00\", \"scheduled_arrival_time_est\": \"16:30:00\", \"status\": \"available\", \"available_seats\": {\"basic_economy\": 8, \"economy\": 9, \"business\": 16}, \"prices\": {\"basic_economy\": 62, \"economy\": 105, \"business\": 496}, \"date\": \"2024-05-24\"}, {\"flight_number\": \"HAT132\", \"origin\": \"LGA\", \"destination\": \"PHL\", \"scheduled_departure_time_est\": \"17:00:00\", \"scheduled_arrival_time_est\": \"18:00:00\", \"status\": \"available\", \"available_seats\": {\"basic_economy\": 16, \"economy\": 8, \"business\": 10}, \"prices\": {\"basic_economy\": 61, \"economy\": 190, \"business\": 287}, \"date\": \"2024-05-24\"}], [{\"flight_number\": \"HAT110\", \"origin\": \"ATL\", \"destination\": \"LGA\", \"scheduled_departure_time_est\": \"14:00:00\", \"scheduled_arrival_time_est\": \"16:30:00\", \"status\": \"available\", \"available_seats\": {\"basic_economy\": 8, \"economy\": 9, \"business\": 16}, \"prices\": {\"basic_economy\": 62, \"economy\": 105, \"business\": 496}, \"date\": \"2024-05-24\"}, {\"flight_number\": \"HAT172\", \"origin\": \"LGA\", \"destination\": \"PHL\", \"scheduled_departure_time_est\": \"23:00:00\", \"scheduled_arrival_time_est\": \"00:00:00+1\", \"status\": \"available\", \"available_seats\": {\"basic_economy\": 7, \"economy\": 2, \"business\": 15}, \"prices\": {\"basic_economy\": 79, \"economy\": 102, \"business\": 360}, \"date\": \"2024-05-24\"}], [{\"flight_number\": \"HAT110\", \"origin\": \"ATL\", \"destination\": \"LGA\", \"scheduled_departure_time_est\": \"14:00:00\", \"scheduled_arrival_time_est\": \"16:30:00\", \"status\": \"available\", \"available_seats\": {\"basic_economy\": 8, \"economy\": 9, \"business\": 16}, \"prices\": {\"basic_economy\": 62, \"economy\": 105, \"business\": 496}, \"date\": \"2024-05-24\"}, {\"flight_number\": \"HAT206\", \"origin\": \"LGA\", \"destination\": \"PHL\", \"scheduled_departure_time_est\": \"18:00:00\", \"scheduled_arrival_time_est\": \"19:00:00\", \"status\": \"available\", \"available_seats\": {\"basic_economy\": 6, \"economy\": 19, \"business\": 2}, \"prices\": {\"basic_economy\": 98, \"economy\": 145, \"business\": 465}, \"date\": \"2024-05-24\"}], [{\"flight_number\": \"HAT110\", \"origin\": \"ATL\", \"destination\": \"LGA\", \"scheduled_departure_time_est\": \"14:00:00\", \"scheduled_arrival_time_est\": \"16:30:00\", \"status\": \"available\", \"available_seats\": {\"basic_economy\": 8, \"economy\": 9, \"business\": 16}, \"prices\": {\"basic_economy\": 62, \"economy\": 105, \"business\": 496}, \"date\": \"2024-05-24\"}, {\"flight_number\": \"HAT264\", \"origin\": \"LGA\", \"destination\": \"PHL\", \"scheduled_departure_time_est\": \"23:00:00\", \"scheduled_arrival_time_est\": \"00:00:00+1\", \"status\": \"available\", \"available_seats\": {\"basic_economy\": 19, \"economy\": 17, \"business\": 18}, \"prices\": {\"basic_economy\": 62, \"economy\": 156, \"business\": 201}, \"date\": \"2024-05-24\"}], [{\"flight_number\": \"HAT164\", \"origin\": \"ATL\", \"destination\": \"LGA\", \"scheduled_departure_time_est\": \"11:00:00\", \"scheduled_arrival_time_est\": \"13:30:00\", \"status\": \"available\", \"available_seats\": {\"basic_economy\": 0, \"economy\": 15, \"business\": 11}, \"prices\": {\"basic_economy\": 65, \"economy\": 145, \"business\": 224}, \"date\": \"2024-05-24\"}, {\"flight_number\": \"HAT132\", \"origin\": \"LGA\", \"destination\": \"PHL\", \"scheduled_departure_time_est\": \"17:00:00\", \"scheduled_arrival_time_est\": \"18:00:00\", \"status\": \"available\", \"available_seats\": {\"basic_economy\": 16, \"economy\": 8, \"business\": 10}, \"prices\": {\"basic_economy\": 61, \"economy\": 190, \"business\": 287}, \"date\": \"2024-05-24\"}], [{\"flight_number\": \"HAT164\", \"origin\": \"ATL\", \"destination\": \"LGA\", \"scheduled_departure_time_est\": \"11:00:00\", \"scheduled_arrival_time_est\": \"13:30:00\", \"status\": \"available\", \"available_seats\": {\"basic_economy\": 0, \"economy\": 15, \"business\": 11}, \"prices\": {\"basic_economy\": 65, \"economy\": 145, \"business\": 224}, \"date\": \"2024-05-24\"}, {\"flight_number\": \"HAT172\", \"origin\": \"LGA\", \"destination\": \"PHL\", \"scheduled_departure_time_est\": \"23:00:00\", \"scheduled_arrival_time_est\": \"00:00:00+1\", \"status\": \"available\", \"available_seats\": {\"basic_economy\": 7, \"economy\": 2, \"business\": 15}, \"prices\": {\"basic_economy\": 79, \"economy\": 102, \"business\": 360}, \"date\": \"2024-05-24\"}], [{\"flight_number\": \"HAT164\", \"origin\": \"ATL\", \"destination\": \"LGA\", \"scheduled_departure_time_est\": \"11:00:00\", \"scheduled_arrival_time_est\": \"13:30:00\", \"status\": \"available\", \"available_seats\": {\"basic_economy\": 0, \"economy\": 15, \"business\": 11}, \"prices\": {\"basic_economy\": 65, \"economy\": 145, \"business\": 224}, \"date\": \"2024-05-24\"}, {\"flight_number\": \"HAT206\", \"origin\": \"LGA\", \"destination\": \"PHL\", \"scheduled_departure_time_est\": \"18:00:00\", \"scheduled_arrival_time_est\": \"19:00:00\", \"status\": \"available\", \"available_seats\": {\"basic_economy\": 6, \"economy\": 19, \"business\": 2}, \"prices\": {\"basic_economy\": 98, \"economy\": 145, \"business\": 465}, \"date\": \"2024-05-24\"}], [{\"flight_number\": \"HAT164\", \"origin\": \"ATL\", \"destination\": \"LGA\", \"scheduled_departure_time_est\": \"11:00:00\", \"scheduled_arrival_time_est\": \"13:30:00\", \"status\": \"available\", \"available_seats\": {\"basic_economy\": 0, \"economy\": 15, \"business\": 11}, \"prices\": {\"basic_economy\": 65, \"economy\": 145, \"business\": 224}, \"date\": \"2024-05-24\"}, {\"flight_number\": \"HAT264\", \"origin\": \"LGA\", \"destination\": \"PHL\", \"scheduled_departure_time_est\": \"23:00:00\", \"scheduled_arrival_time_est\": \"00:00:00+1\", \"status\": \"available\", \"available_seats\": {\"basic_economy\": 19, \"economy\": 17, \"business\": 18}, \"prices\": {\"basic_economy\": 62, \"economy\": 156, \"business\": 201}, \"date\": \"2024-05-24\"}], [{\"flight_number\": \"HAT227\", \"origin\": \"ATL\", \"destination\": \"ORD\", \"scheduled_departure_time_est\": \"11:00:00\", \"scheduled_arrival_time_est\": \"13:00:00\", \"status\": \"available\", \"available_seats\": {\"basic_economy\": 14, \"economy\": 5, \"business\": 6}, \"prices\": {\"basic_economy\": 69, \"economy\": 112, \"business\": 365}, \"date\": \"2024-05-24\"}, {\"flight_number\": \"HAT139\", \"origin\": \"ORD\", \"destination\": \"PHL\", \"scheduled_departure_time_est\": \"17:00:00\", \"scheduled_arrival_time_est\": \"19:00:00\", \"status\": \"available\", \"available_seats\": {\"basic_economy\": 19, \"economy\": 10, \"business\": 20}, \"prices\": {\"basic_economy\": 71, \"economy\": 104, \"business\": 267}, \"date\": \"2024-05-24\"}], [{\"flight_number\": \"HAT227\", \"origin\": \"ATL\", \"destination\": \"ORD\", \"scheduled_departure_time_est\": \"11:00:00\", \"scheduled_arrival_time_est\": \"13:00:00\", \"status\": \"available\", \"available_seats\": {\"basic_economy\": 14, \"economy\": 5, \"business\": 6}, \"prices\": {\"basic_economy\": 69, \"economy\": 112, \"business\": 365}, \"date\": \"2024-05-24\"}, {\"flight_number\": \"HAT271\", \"origin\": \"ORD\", \"destination\": \"PHL\", \"scheduled_departure_time_est\": \"19:00:00\", \"scheduled_arrival_time_est\": \"21:00:00\", \"status\": \"available\", \"available_seats\": {\"basic_economy\": 10, \"economy\": 14, \"business\": 1}, \"prices\": {\"basic_economy\": 75, \"economy\": 138, \"business\": 292}, \"date\": \"2024-05-24\"}]]"
+    },
+    {
+      "role": "assistant",
+      "content": "\n\nI found several flight options for May 24th from Atlanta to Philadelphia. The cheapest economy option available is:\n\n**Flight Option:**\n- First leg: HAT110 from Atlanta (ATL) to New York LaGuardia (LGA)\n  - Departure: 2:00 PM EST, Arrival: 4:30 PM EST\n- Second leg: HAT172 from New York LaGuardia (LGA) to Philadelphia (PHL)\n  - Departure: 11:00 PM EST, Arrival: 12:00 AM+1 (next day)\n- Total price: $207 for economy class\n\nYour current reservation is in business class for $2,787 total. Since you're changing to a cheaper economy cabin, you would receive a refund for the price difference.\n\nBefore I proceed with this change, please confirm:\n1. You want to change your flight date from May 23rd to May 24th\n2. You want to change from business class to economy class on the flights listed above\n3. You understand that you'll receive a refund for the price difference\n\nPlease reply \"yes\" to confirm these changes, or let me know if you'd like to see other flight options."
+    },
+    {
+      "role": "user",
+      "content": "Yes, please go ahead and process those changes for May 24th in economy class. I'm happy with the original payment method for the refund."
+    },
+    {
+      "role": "handoff",
+      "from": "triage",
+      "to": "action",
+      "note": "User ID: aarav_garcia_1177\nReservation ID: M05KNL\nCustomer requested changes:\n1. Change flight date from 2024-05-23 to 2024-05-24\n2. Change cabin from business class to economy class\n\nSelected flight option for May 24th:\n- First leg: HAT110 from ATL to LGA, departing 14:00, arriving 16:30\n- Second leg: HAT172 from LGA to PHL, departing 23:00, arriving 00:00+1\n- Economy class price: $207 total\n\nCurrent reservation details:\n- Business class, one-way trip ATL to PHL via ORD\n- Original price: $2,787\n- Payment method used: gift_card_8887175\n\nCustomer confirmed changes with \"yes\" and is happy with original payment method for refund.\n\nAction needed: Process flight date change and cabin class change from business to economy."
+    },
+    {
+      "role": "tool",
+      "name": "update_reservation_flights",
+      "kwargs": {
+        "reservation_id": "M05KNL",
+        "cabin": "economy",
+        "flights": [
+          {
+            "flight_number": "HAT110",
+            "date": "2024-05-24"
+          },
+          {
+            "flight_number": "HAT172",
+            "date": "2024-05-24"
+          }
+        ],
+        "payment_id": "gift_card_8887175"
+      },
+      "observation": "{\"reservation_id\": \"M05KNL\", \"user_id\": \"aarav_garcia_1177\", \"origin\": \"ATL\", \"destination\": \"PHL\", \"flight_type\": \"one_way\", \"cabin\": \"business\", \"flights\": [{\"flight_number\": \"HAT110\", \"date\": \"2024-05-24\", \"price\": 105, \"origin\": \"ATL\", \"destination\": \"LGA\"}, {\"flight_number\": \"HAT172\", \"date\": \"2024-05-24\", \"price\": 102, \"origin\": \"LGA\", \"destination\": \"PHL\"}], \"passengers\": [{\"first_name\": \"Aarav\", \"last_name\": \"Garcia\", \"dob\": \"1992-09-13\"}], \"payment_history\": [{\"payment_id\": \"gift_card_8887175\", \"amount\": 2787}, {\"payment_id\": \"gift_card_8887175\", \"amount\": -2580}], \"created_at\": \"2024-05-14T06:33:04\", \"total_baggages\": 0, \"nonfree_baggages\": 0, \"insurance\": \"no\"}"
+    },
+    {
+      "role": "assistant",
+      "content": "\n\nYour reservation has been successfully updated! Here are the details of your changed trip:\n\n**Updated Reservation M05KNL:**\n- **Date:** May 24, 2024\n- **Route:** Atlanta (ATL) → New York LaGuardia (LGA) → Philadelphia (PHL)\n- **Flights:**\n  - HAT110: ATL to LGA, departing 2:00 PM, arriving 4:30 PM\n  - HAT172: LGA to PHL, departing 11:00 PM, arriving 12:00 AM+1 (next day)\n- **Cabin Class:** Economy\n- **Passenger:** Aarav Garcia\n- **Baggage:** 0 checked bags\n- **Travel Insurance:** No\n\n**Payment Update:**\n- Original payment: $2,787\n- Refund amount: $2,580 (to your original gift card)\n- New total price: $207\n\nThe refund of $2,580 will be processed to your original payment method (gift card) within 5-7 business days.\n\nIs there anything else you'd like to modify with this reservation, such as adding checked baggage or updating passenger information?"
+    },
+    {
+      "role": "user",
+      "content": "That looks perfect, thank you! I don't need to add any baggage or make any other changes."
+    },
+    {
+      "role": "assistant",
+      "content": "\n\nYou're welcome, Aarav! Your reservation M05KNL has been successfully updated with the new flight date (May 24th) and cabin class (economy). \n\nJust to recap:\n- Your refund of $2,580 will be processed to your gift card within 5-7 business days\n- Your new flights are confirmed for May 24th from Atlanta to Philadelphia via New York LaGuardia\n- You have 0 checked bags included in your economy class ticket\n\nIf you need any further assistance with this reservation or have any other questions, please don't hesitate to reach out. Have a great trip!"
+    },
+    {
+      "role": "user",
+      "content": "Sounds good, thanks for all your help! Have a great day. ###STOP###"
+    }
+  ],
+  "error": null,
+  "run_id": "20261115T095057Z"
+}

@@ -1,0 +1,215 @@
+{
+  "run_name": "thesis_t1_airline_test_langgraph_multi_handoff",
+  "framework": "langgraph",
+  "architecture": "multi_handoff",
+  "env": "airline",
+  "task_index": 22,
+  "trial": 0,
+  "reward": 0.0,
+  "terminated_by": "terminal_tool",
+  "n_agent_turns": 2,
+  "n_tool_calls": 4,
+  "n_delegations": 0,
+  "n_delegations_refused": 0,
+  "reward_info": {
+    "reward": 0.0,
+    "info": {
+      "r_actions": 0.0,
+      "gt_data_hash": "e65fa27507133dd38a963089220c4fe572e2d334d32e152717664595a043640d"
+    },
+    "actions": [
+      {
+        "name": "get_user_details",
+        "kwargs": {
+          "user_id": "ivan_rossi_8555"
+        }
+      },
+      {
+        "name": "get_reservation_details",
+        "kwargs": {
+          "reservation_id": "OWZ4XL"
+        }
+      },
+      {
+        "name": "search_direct_flight",
+        "kwargs": {
+          "origin": "EWR",
+          "destination": "LAX",
+          "date": "2024-05-21"
+        }
+      },
+      {
+        "name": "update_reservation_flights",
+        "kwargs": {
+          "reservation_id": "OWZ4XL",
+          "cabin": "economy",
+          "flights": [
+            {
+              "flight_number": "HAT202",
+              "date": "2024-05-21"
+            },
+            {
+              "flight_number": "HAT232",
+              "date": "2024-05-21"
+            }
+          ],
+          "payment_id": "credit_card_9659780"
+        }
+      },
+      {
+        "name": "update_reservation_flights",
+        "kwargs": {
+          "reservation_id": "OWZ4XL",
+          "cabin": "economy",
+          "flights": [
+            {
+              "flight_number": "HAT041",
+              "date": "2024-05-21"
+            }
+          ],
+          "payment_id": "credit_card_9659780"
+        }
+      }
+    ]
+  },
+  "user_cost": 0.0,
+  "metrics": {
+    "n_llm_calls": 7,
+    "prompt_tokens": 26341,
+    "cached_tokens": 0,
+    "completion_tokens": 2574,
+    "sum_llm_latency_s": 27.667,
+    "cost_usd": 0.005496,
+    "unpriced_models": [],
+    "wall_time_s": 29.292
+  },
+  "calls": [
+    {
+      "role": "triage",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 3046,
+      "cached_tokens": 0,
+      "completion_tokens": 205,
+      "latency_s": 2.348987532313913,
+      "ts": 1794715451.2292085
+    },
+    {
+      "role": "triage",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 3113,
+      "cached_tokens": 0,
+      "completion_tokens": 86,
+      "latency_s": 0.947412293870002,
+      "ts": 1794715452.3975644
+    },
+    {
+      "role": "triage",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 3511,
+      "cached_tokens": 0,
+      "completion_tokens": 33,
+      "latency_s": 0.5865483172237873,
+      "ts": 1794715452.9884732
+    },
+    {
+      "role": "triage",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 3889,
+      "cached_tokens": 0,
+      "completion_tokens": 573,
+      "latency_s": 5.63666503643617,
+      "ts": 1794715458.63079
+    },
+    {
+      "role": "triage",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 4091,
+      "cached_tokens": 0,
+      "completion_tokens": 775,
+      "latency_s": 8.16631455719471,
+      "ts": 1794715466.8023148
+    },
+    {
+      "role": "triage",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 4154,
+      "cached_tokens": 0,
+      "completion_tokens": 729,
+      "latency_s": 8.305095223709941,
+      "ts": 1794715475.758878
+    },
+    {
+      "role": "triage",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 4537,
+      "cached_tokens": 0,
+      "completion_tokens": 173,
+      "latency_s": 1.6761202970519662,
+      "ts": 1794715478.1385825
+    }
+  ],
+  "trajectory": [
+    {
+      "role": "user",
+      "content": "Hi, I need to change my upcoming flight from EWR on May 21. My mother is really sick and I need to get back home sooner, so I'm looking for a nonstop flight on the same day. I'm willing to pay a fee for this change, up to $100."
+    },
+    {
+      "role": "assistant",
+      "content": "\n\nI'd be happy to help you change your flight. To get started, I'll need to authenticate your account first. Could you please provide your user ID so I can look up your reservation details?"
+    },
+    {
+      "role": "user",
+      "content": "Sure, my user ID is ivan_rossi_8555."
+    },
+    {
+      "role": "tool",
+      "name": "get_user_details",
+      "kwargs": {
+        "user_id": "ivan_rossi_8555"
+      },
+      "observation": "{\"name\": {\"first_name\": \"Ivan\", \"last_name\": \"Rossi\"}, \"address\": {\"address1\": \"513 Main Street\", \"address2\": \"Suite 805\", \"city\": \"Philadelphia\", \"country\": \"USA\", \"state\": \"PA\", \"zip\": \"19102\"}, \"email\": \"ivan.rossi2633@example.com\", \"dob\": \"1954-01-14\", \"payment_methods\": {\"gift_card_7344518\": {\"source\": \"gift_card\", \"amount\": 183, \"id\": \"gift_card_7344518\"}, \"gift_card_9823297\": {\"source\": \"gift_card\", \"amount\": 224, \"id\": \"gift_card_9823297\"}, \"credit_card_9659780\": {\"source\": \"credit_card\", \"brand\": \"visa\", \"last_four\": \"1777\", \"id\": \"credit_card_9659780\"}}, \"saved_passengers\": [{\"first_name\": \"Ava\", \"last_name\": \"Silva\", \"dob\": \"1971-01-14\"}, {\"first_name\": \"Anya\", \"last_name\": \"Patel\", \"dob\": \"1990-06-13\"}], \"membership\": \"silver\", \"reservations\": [\"OWZ4XL\", \"F3IQK1\", \"8WMF4C\", \"L2H5FP\"]}"
+    },
+    {
+      "role": "tool",
+      "name": "get_reservation_details",
+      "kwargs": {
+        "reservation_id": "OWZ4XL"
+      },
+      "observation": "{\"reservation_id\": \"OWZ4XL\", \"user_id\": \"ivan_rossi_8555\", \"origin\": \"EWR\", \"destination\": \"LAX\", \"flight_type\": \"one_way\", \"cabin\": \"basic_economy\", \"flights\": [{\"origin\": \"EWR\", \"destination\": \"MIA\", \"flight_number\": \"HAT202\", \"date\": \"2024-05-21\", \"price\": 94}, {\"origin\": \"MIA\", \"destination\": \"LAX\", \"flight_number\": \"HAT232\", \"date\": \"2024-05-21\", \"price\": 80}], \"passengers\": [{\"first_name\": \"Ivan\", \"last_name\": \"Rossi\", \"dob\": \"1954-01-14\"}, {\"first_name\": \"Olivia\", \"last_name\": \"Santos\", \"dob\": \"1984-06-23\"}, {\"first_name\": \"Lei\", \"last_name\": \"Johansson\", \"dob\": \"1995-10-22\"}], \"payment_history\": [{\"payment_id\": \"gift_card_9823297\", \"amount\": 522}], \"created_at\": \"2024-05-09T13:43:03\", \"total_baggages\": 0, \"nonfree_baggages\": 0, \"insurance\": \"no\"}"
+    },
+    {
+      "role": "tool",
+      "name": "search_direct_flight",
+      "kwargs": {
+        "origin": "EWR",
+        "destination": "LAX",
+        "date": "2024-05-21"
+      },
+      "observation": "[{\"flight_number\": \"HAT041\", \"origin\": \"EWR\", \"destination\": \"LAX\", \"scheduled_departure_time_est\": \"07:00:00\", \"scheduled_arrival_time_est\": \"12:30:00\", \"status\": \"available\", \"available_seats\": {\"basic_economy\": 7, \"economy\": 15, \"business\": 19}, \"prices\": {\"basic_economy\": 53, \"economy\": 136, \"business\": 458}}]"
+    },
+    {
+      "role": "assistant",
+      "content": ""
+    },
+    {
+      "role": "user",
+      "content": "Thanks, Ivan. I've pulled up your reservation. I see you currently have a flight from EWR on May 21st, but it's a connecting flight. I understand you need a nonstop option on that same day due to your mother's health. Are you aware that your current ticket is Basic Economy?"
+    },
+    {
+      "role": "tool",
+      "name": "transfer_to_human_agents",
+      "kwargs": {
+        "summary": "User ivan_rossi_8555 wants to change reservation OWZ4XL from connecting flight (EWR-MIA-LAX) to nonstop flight (EWR-LAX) on 2024-05-21 due to family medical emergency. Current reservation is Basic Economy class, which policy states cannot be modified. User has 3 passengers. Available direct flight HAT041 found. User willing to pay up to $100 fee. Requires human agent assistance for policy exception or alternative solutions."
+      },
+      "observation": "Transfer successful"
+    },
+    {
+      "role": "env_terminal",
+      "name": "transfer_to_human_agents",
+      "reward_at_terminal_tool": 0.0,
+      "note": "terminal tool fired; episode ended here"
+    }
+  ],
+  "error": null,
+  "run_id": "20261115T040148Z"
+}

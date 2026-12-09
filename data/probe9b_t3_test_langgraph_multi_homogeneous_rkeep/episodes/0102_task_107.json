@@ -1,0 +1,185 @@
+{
+  "run_name": "probe9b_t3_test_langgraph_multi_homogeneous_rkeep",
+  "framework": "langgraph",
+  "architecture": "multi_homogeneous",
+  "env": "retail",
+  "task_index": 107,
+  "trial": 0,
+  "reward": 0.0,
+  "terminated_by": "terminal_tool",
+  "n_agent_turns": 3,
+  "n_tool_calls": 2,
+  "n_delegations": 1,
+  "n_delegations_refused": 0,
+  "reward_info": {
+    "reward": 0.0,
+    "info": {
+      "r_actions": 0.0,
+      "gt_data_hash": "717966cc589a72a22118cd6021e9191c5b3a8c9f352e654bc2dd8d4b3f807dbc"
+    },
+    "actions": [
+      {
+        "name": "exchange_delivered_order_items",
+        "kwargs": {
+          "order_id": "#W3388163",
+          "item_ids": [
+            "9354168549"
+          ],
+          "new_item_ids": [
+            "2060066974"
+          ],
+          "payment_method_id": "paypal_5334408"
+        }
+      }
+    ]
+  },
+  "user_cost": 0.0,
+  "metrics": {
+    "n_llm_calls": 8,
+    "prompt_tokens": 23909,
+    "cached_tokens": 0,
+    "completion_tokens": 1724,
+    "sum_llm_latency_s": 17.63,
+    "cost_usd": 0.004621,
+    "unpriced_models": [],
+    "wall_time_s": 18.962
+  },
+  "calls": [
+    {
+      "role": "supervisor",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 2908,
+      "cached_tokens": 0,
+      "completion_tokens": 183,
+      "latency_s": 1.7489847759716213,
+      "ts": 1795999319.880254
+    },
+    {
+      "role": "supervisor",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 2995,
+      "cached_tokens": 0,
+      "completion_tokens": 89,
+      "latency_s": 1.2164575689239427,
+      "ts": 1795999321.491642
+    },
+    {
+      "role": "lookup",
+      "model": "qwen3.5-9b",
+      "prompt_tokens": 2258,
+      "cached_tokens": 0,
+      "completion_tokens": 107,
+      "latency_s": 1.5850910559529439,
+      "ts": 1795999323.0827582
+    },
+    {
+      "role": "lookup",
+      "model": "qwen3.5-9b",
+      "prompt_tokens": 2385,
+      "cached_tokens": 0,
+      "completion_tokens": 569,
+      "latency_s": 8.673113149008714,
+      "ts": 1795999331.7619696
+    },
+    {
+      "role": "supervisor",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 3130,
+      "cached_tokens": 0,
+      "completion_tokens": 74,
+      "latency_s": 0.5482527429703623,
+      "ts": 1795999332.3150027
+    },
+    {
+      "role": "supervisor",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 3174,
+      "cached_tokens": 0,
+      "completion_tokens": 288,
+      "latency_s": 1.6686602329136804,
+      "ts": 1795999334.3508344
+    },
+    {
+      "role": "supervisor",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 3376,
+      "cached_tokens": 0,
+      "completion_tokens": 290,
+      "latency_s": 1.474848220939748,
+      "ts": 1795999336.1840546
+    },
+    {
+      "role": "supervisor",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 3683,
+      "cached_tokens": 0,
+      "completion_tokens": 124,
+      "latency_s": 0.7150261590722948,
+      "ts": 1795999337.0465426
+    }
+  ],
+  "trajectory": [
+    {
+      "role": "user",
+      "content": "I need to exchange a T-shirt I bought because it's way too big."
+    },
+    {
+      "role": "assistant",
+      "content": "\n\nI'd be happy to help you exchange your T-shirt. To get started, I need to authenticate your identity first. \n\nCould you please provide your email address, or your name and zip code?"
+    },
+    {
+      "role": "user",
+      "content": "My email is sofia.thomas3019@example.com. I don't have my zip code handy and I'm in a hurry, so let's just use the email."
+    },
+    {
+      "role": "delegation_start",
+      "worker": "lookup",
+      "instruction": "Find user ID for email: sofia.thomas3019@example.com"
+    },
+    {
+      "role": "tool",
+      "name": "find_user_id_by_email",
+      "kwargs": {
+        "email": "sofia.thomas3019@example.com"
+      },
+      "observation": "Error: user not found"
+    },
+    {
+      "role": "delegation_end",
+      "worker": "lookup",
+      "report": "\n\nSTATUS: BLOCKED\nFACTS: Error: user not found\nMISSING: user identification information (name and zip code) to attempt alternative lookup method"
+    },
+    {
+      "role": "assistant",
+      "content": "\n\nI wasn't able to find an account with that email address. Let's try the alternative authentication method. \n\nCould you please provide your name and zip code so I can locate your account?"
+    },
+    {
+      "role": "user",
+      "content": "Fine, my name is Sofia Thomas. I don't have the zip code memorized and it's annoying, but I can try to find it on the shipping label later. Can't you just look up Sofia Thomas?"
+    },
+    {
+      "role": "assistant",
+      "content": "\n\nI understand your frustration, but I need both your name AND zip code to authenticate your identity in our system. The email lookup didn't find an account, and I can only look up users by name + zip code as an alternative method.\n\nSince you don't have your zip code available right now, I have a couple of options:\n\n1. You could check your shipping label or any previous order confirmation emails for your zip code\n2. I can transfer you to a human agent who may have other ways to verify your identity\n\nWhich would you prefer? If you'd like to try option 1, please find your zip code and let me know. If you'd prefer option 2, I can transfer you to a human agent right away."
+    },
+    {
+      "role": "user",
+      "content": "Ugh, this is such a waste of time. I can't find that zip code right now. Just transfer me to a human agent; I'm sure they'll be less of a hassle."
+    },
+    {
+      "role": "tool",
+      "name": "transfer_to_human_agents",
+      "kwargs": {
+        "summary": "Customer Sofia Thomas wants to exchange a T-shirt that's too big. Authentication failed - email lookup (sofia.thomas3019@example.com) returned no account found, and customer doesn't have zip code available for name+zip lookup. Customer is frustrated and explicitly requested transfer to human agent. Issue: exchange a delivered order item (T-shirt) due to size issue."
+      },
+      "observation": "Transfer successful"
+    },
+    {
+      "role": "env_terminal",
+      "name": "transfer_to_human_agents",
+      "reward_at_terminal_tool": 0.0,
+      "note": "terminal tool fired; episode ended here"
+    }
+  ],
+  "error": null,
+  "run_id": "20261130T001815Z"
+}

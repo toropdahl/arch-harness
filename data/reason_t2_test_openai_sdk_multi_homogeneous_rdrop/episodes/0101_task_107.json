@@ -1,0 +1,168 @@
+{
+  "run_name": "reason_t2_test_openai_sdk_multi_homogeneous_rdrop",
+  "framework": "openai_sdk",
+  "architecture": "multi_homogeneous",
+  "env": "retail",
+  "task_index": 107,
+  "trial": 0,
+  "reward": 0.0,
+  "terminated_by": "terminal_tool",
+  "n_agent_turns": 2,
+  "n_tool_calls": 2,
+  "n_delegations": 1,
+  "n_delegations_refused": 0,
+  "reward_info": {
+    "reward": 0.0,
+    "info": {
+      "r_actions": 0.0,
+      "gt_data_hash": "717966cc589a72a22118cd6021e9191c5b3a8c9f352e654bc2dd8d4b3f807dbc"
+    },
+    "actions": [
+      {
+        "name": "exchange_delivered_order_items",
+        "kwargs": {
+          "order_id": "#W3388163",
+          "item_ids": [
+            "9354168549"
+          ],
+          "new_item_ids": [
+            "2060066974"
+          ],
+          "payment_method_id": "paypal_5334408"
+        }
+      }
+    ]
+  },
+  "user_cost": 0.0,
+  "metrics": {
+    "n_llm_calls": 7,
+    "prompt_tokens": 20259,
+    "cached_tokens": 0,
+    "completion_tokens": 1255,
+    "sum_llm_latency_s": 14.033,
+    "cost_usd": 0.003792,
+    "unpriced_models": [],
+    "wall_time_s": 15.068
+  },
+  "calls": [
+    {
+      "role": "supervisor",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 2933,
+      "cached_tokens": 0,
+      "completion_tokens": 182,
+      "latency_s": 1.7932673362083733,
+      "ts": 1794888914.3965683
+    },
+    {
+      "role": "supervisor",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 3003,
+      "cached_tokens": 0,
+      "completion_tokens": 108,
+      "latency_s": 1.3003352880477905,
+      "ts": 1794888916.0381625
+    },
+    {
+      "role": "lookup",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 2306,
+      "cached_tokens": 0,
+      "completion_tokens": 263,
+      "latency_s": 3.167112397029996,
+      "ts": 1794888919.2094758
+    },
+    {
+      "role": "lookup",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 2365,
+      "cached_tokens": 0,
+      "completion_tokens": 34,
+      "latency_s": 0.35417689802125096,
+      "ts": 1794888919.5680692
+    },
+    {
+      "role": "supervisor",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 3102,
+      "cached_tokens": 0,
+      "completion_tokens": 91,
+      "latency_s": 1.2187143289484084,
+      "ts": 1794888920.7911315
+    },
+    {
+      "role": "supervisor",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 3179,
+      "cached_tokens": 0,
+      "completion_tokens": 469,
+      "latency_s": 5.049012792296708,
+      "ts": 1794888926.1420457
+    },
+    {
+      "role": "supervisor",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 3371,
+      "cached_tokens": 0,
+      "completion_tokens": 108,
+      "latency_s": 1.150612210854888,
+      "ts": 1794888927.6458855
+    }
+  ],
+  "trajectory": [
+    {
+      "role": "user",
+      "content": "I need to exchange a T-shirt I bought because it's way too big."
+    },
+    {
+      "role": "assistant",
+      "content": "\n\nI'd be happy to help you exchange your T-shirt. To get started, I need to authenticate your identity first. \n\nCould you please provide your email address, or your name and zip code?"
+    },
+    {
+      "role": "user",
+      "content": "It's Sofia Thomas, and my email is sofia.thomas3019@example.com."
+    },
+    {
+      "role": "delegation_start",
+      "worker": "lookup",
+      "instruction": "Find the user ID for email sofia.thomas3019@example.com or name Sofia Thomas with zip code."
+    },
+    {
+      "role": "tool",
+      "name": "find_user_id_by_email",
+      "kwargs": {
+        "email": "sofia.thomas3019@example.com"
+      },
+      "observation": "Error: user not found"
+    },
+    {
+      "role": "delegation_end",
+      "worker": "lookup",
+      "report": "\n\nSTATUS: BLOCKED\nFACTS: Error: user not found\nMISSING: zip code for Sofia Thomas to attempt lookup by name and zip code."
+    },
+    {
+      "role": "assistant",
+      "content": "\n\nI wasn't able to find your account using the email address sofia.thomas3019@example.com. Let's try looking you up by name and zip code instead.\n\nCould you please provide your zip code?"
+    },
+    {
+      "role": "user",
+      "content": "I don't remember the zip code, and I don't have it written down. It's probably not worth the trouble anyway."
+    },
+    {
+      "role": "tool",
+      "name": "transfer_to_human_agents",
+      "kwargs": {
+        "summary": "Customer Sofia Thomas wants to exchange a T-shirt that is too big. Email lookup failed (sofia.thomas3019@example.com). Customer does not have zip code available for name+zip lookup. Cannot authenticate user identity through available tools. Needs human agent to verify identity and assist with exchange process."
+      },
+      "observation": "Transfer successful"
+    },
+    {
+      "role": "env_terminal",
+      "name": "transfer_to_human_agents",
+      "reward_at_terminal_tool": 0.0,
+      "note": "terminal tool fired; episode ended here"
+    }
+  ],
+  "error": null,
+  "run_id": "20261117T035103Z"
+}

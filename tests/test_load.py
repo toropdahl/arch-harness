@@ -234,28 +234,6 @@ def test_context_overflow_is_labelled():
         assert s.finish(error=msg).terminated_by == want, msg[:40]
 
 
-def test_select_execution_never_blends_old_runs():
-    """analyze_load reads one logical run per dir: a resumed run is merged,
-    an older full run sharing the dir (e.g. the pre-fix 3-trial run) is not."""
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts" / "tools"))
-    from analyze_load import select_execution
-
-    def ep(task, trial, rid):
-        return {"task_index": task, "trial": trial, "run_id": rid}
-
-    old_full = [ep(t, tr, "20261019T000000Z") for t in range(5) for tr in range(3)]
-    first = [ep(t, 0, "20261025T100000Z") for t in range(3)]
-    resumed = [ep(t, 0, "20261025T120000Z") for t in (3, 4)]
-    got = select_execution(old_full + first + resumed)
-    assert sorted((e["task_index"], e["trial"]) for e in got) == [(t, 0) for t in range(5)]
-    assert {e["run_id"] for e in got} == {"20261025T100000Z", "20261025T120000Z"}
-
-    # a complete newer run replaces an older complete run outright
-    rerun = [ep(t, 0, "20261026T000000Z") for t in range(5)]
-    got = select_execution(first + resumed + rerun)
-    assert {e["run_id"] for e in got} == {"20261026T000000Z"}
-
-
 # 6 -------------------------------------------------------------------------
 
 def test_yaml_parsing():

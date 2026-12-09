@@ -1,14 +1,6 @@
 # THE REASONING ABLATION (17 Nov 2026), in the order it runs.
-# Design and predictions: notes/2026-11-17-reasoning-ablation.md.
 #
-# Before the night, by hand on the GPU box (about 5 minutes; KEEP_VLLM leaves
-# the container up for the schedule):
-#   KEEP_VLLM=1 bash shell_scripts/run_night.sh shell_scripts/plans/reasoning_smoke.txt --for=30
-#   .venv/bin/python scripts/tools/analyze_reasoning.py --prefix reason_smoke_
-# Every smoke episode must end user_stop or terminal_tool, not agent_error: an
-# agent_error in the _rkeep runs means vLLM refused the `reasoning` field.
-#
-# Then, inside tmux:
+# Inside tmux on the GPU machine:
 #   tmux new -s reasoning
 #   bash shell_scripts/run_schedule.sh shell_scripts/plans/reasoning.txt \
 #     --step-max=240 \

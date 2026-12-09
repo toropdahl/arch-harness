@@ -1,0 +1,197 @@
+{
+  "run_name": "thesis_t2_airline_test_langgraph_multi_handoff",
+  "framework": "langgraph",
+  "architecture": "multi_handoff",
+  "env": "airline",
+  "task_index": 43,
+  "trial": 0,
+  "reward": 1.0,
+  "terminated_by": "user_stop",
+  "n_agent_turns": 3,
+  "n_tool_calls": 3,
+  "n_delegations": 1,
+  "n_delegations_refused": 0,
+  "reward_info": {
+    "reward": 1.0,
+    "info": {
+      "r_actions": 1.0,
+      "gt_data_hash": "00da04f85438aebd098e217ffb9b5a6b9524e775bab6783f5c20c0ff1762e071"
+    },
+    "actions": [
+      {
+        "name": "get_reservation_details",
+        "kwargs": {
+          "reservation_id": "3RK2T9"
+        }
+      },
+      {
+        "name": "update_reservation_passengers",
+        "kwargs": {
+          "reservation_id": "3RK2T9",
+          "passengers": [
+            {
+              "first_name": "Anya",
+              "last_name": "Garcia",
+              "dob": "1992-11-12"
+            },
+            {
+              "first_name": "Mei",
+              "last_name": "Garcia",
+              "dob": "1989-12-13"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "user_cost": 0.0,
+  "metrics": {
+    "n_llm_calls": 7,
+    "prompt_tokens": 30819,
+    "cached_tokens": 0,
+    "completion_tokens": 2295,
+    "sum_llm_latency_s": 26.381,
+    "cost_usd": 0.006,
+    "unpriced_models": [],
+    "wall_time_s": 27.926
+  },
+  "calls": [
+    {
+      "role": "triage",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 2994,
+      "cached_tokens": 0,
+      "completion_tokens": 292,
+      "latency_s": 3.6701079178601503,
+      "ts": 1794725994.545245
+    },
+    {
+      "role": "triage",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 3095,
+      "cached_tokens": 0,
+      "completion_tokens": 203,
+      "latency_s": 2.090207281988114,
+      "ts": 1794725996.9370492
+    },
+    {
+      "role": "triage",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 3444,
+      "cached_tokens": 0,
+      "completion_tokens": 653,
+      "latency_s": 7.310862349811941,
+      "ts": 1794726004.2528636
+    },
+    {
+      "role": "action",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 4856,
+      "cached_tokens": 0,
+      "completion_tokens": 143,
+      "latency_s": 1.4440025091171265,
+      "ts": 1794726005.7028663
+    },
+    {
+      "role": "action",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 5205,
+      "cached_tokens": 0,
+      "completion_tokens": 473,
+      "latency_s": 5.453600547276437,
+      "ts": 1794726011.1621099
+    },
+    {
+      "role": "action",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 5397,
+      "cached_tokens": 0,
+      "completion_tokens": 281,
+      "latency_s": 3.4381572701968253,
+      "ts": 1794726014.9716551
+    },
+    {
+      "role": "action",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 5828,
+      "cached_tokens": 0,
+      "completion_tokens": 250,
+      "latency_s": 2.9742986960336566,
+      "ts": 1794726017.9516835
+    }
+  ],
+  "trajectory": [
+    {
+      "role": "user",
+      "content": "I need to change the passenger name on my flight booking."
+    },
+    {
+      "role": "assistant",
+      "content": "\n\nI'd be happy to help you change the passenger name on your flight booking. To assist you with this, I'll need some information from you:\n\n1. Your user ID\n2. Your reservation ID\n\nCould you please provide these details so I can look up your booking and help you with the passenger name change?"
+    },
+    {
+      "role": "user",
+      "content": "I booked the flight under confirmation 3RK2T9 and I need to change the name from Mei Lee to Mei Garcia."
+    },
+    {
+      "role": "tool",
+      "name": "get_reservation_details",
+      "kwargs": {
+        "reservation_id": "3RK2T9"
+      },
+      "observation": "{\"reservation_id\": \"3RK2T9\", \"user_id\": \"anya_garcia_5901\", \"origin\": \"MCO\", \"destination\": \"SFO\", \"flight_type\": \"one_way\", \"cabin\": \"basic_economy\", \"flights\": [{\"origin\": \"MCO\", \"destination\": \"PHX\", \"flight_number\": \"HAT214\", \"date\": \"2024-05-19\", \"price\": 57}, {\"origin\": \"PHX\", \"destination\": \"SFO\", \"flight_number\": \"HAT009\", \"date\": \"2024-05-20\", \"price\": 83}], \"passengers\": [{\"first_name\": \"Anya\", \"last_name\": \"Garcia\", \"dob\": \"1992-11-12\"}, {\"first_name\": \"Mei\", \"last_name\": \"Lee\", \"dob\": \"1989-12-13\"}], \"payment_history\": [{\"payment_id\": \"gift_card_2550356\", \"amount\": 280}], \"created_at\": \"2024-05-02T06:02:56\", \"total_baggages\": 0, \"nonfree_baggages\": 0, \"insurance\": \"no\"}"
+    },
+    {
+      "role": "handoff",
+      "from": "triage",
+      "to": "action",
+      "note": "User ID: anya_garcia_5901\nReservation ID: 3RK2T9\nCustomer request: Change passenger name from \"Mei Lee\" to \"Mei Garcia\" on reservation 3RK2T9. Current passengers are Anya Garcia and Mei Lee. This is a passenger name modification request."
+    },
+    {
+      "role": "tool",
+      "name": "get_reservation_details",
+      "kwargs": {
+        "reservation_id": "3RK2T9"
+      },
+      "observation": "{\"reservation_id\": \"3RK2T9\", \"user_id\": \"anya_garcia_5901\", \"origin\": \"MCO\", \"destination\": \"SFO\", \"flight_type\": \"one_way\", \"cabin\": \"basic_economy\", \"flights\": [{\"origin\": \"MCO\", \"destination\": \"PHX\", \"flight_number\": \"HAT214\", \"date\": \"2024-05-19\", \"price\": 57}, {\"origin\": \"PHX\", \"destination\": \"SFO\", \"flight_number\": \"HAT009\", \"date\": \"2024-05-20\", \"price\": 83}], \"passengers\": [{\"first_name\": \"Anya\", \"last_name\": \"Garcia\", \"dob\": \"1992-11-12\"}, {\"first_name\": \"Mei\", \"last_name\": \"Lee\", \"dob\": \"1989-12-13\"}], \"payment_history\": [{\"payment_id\": \"gift_card_2550356\", \"amount\": 280}], \"created_at\": \"2024-05-02T06:02:56\", \"total_baggages\": 0, \"nonfree_baggages\": 0, \"insurance\": \"no\"}"
+    },
+    {
+      "role": "assistant",
+      "content": "\n\nI've found your reservation 3RK2T9. Here are the current passenger details:\n\n1. Anya Garcia (DOB: 1992-11-12)\n2. Mei Lee (DOB: 1989-12-13)\n\nYou'd like to change the second passenger's name from \"Mei Lee\" to \"Mei Garcia\" while keeping the same date of birth (1989-12-13).\n\nBefore I proceed with this change, please confirm:\n- You want to change passenger name from \"Mei Lee\" to \"Mei Garcia\" on reservation 3RK2T9\n- The date of birth will remain 1989-12-13\n\nPlease reply \"yes\" to confirm this change."
+    },
+    {
+      "role": "user",
+      "content": "Yes, confirm the change from Mei Lee to Mei Garcia for that reservation."
+    },
+    {
+      "role": "tool",
+      "name": "update_reservation_passengers",
+      "kwargs": {
+        "reservation_id": "3RK2T9",
+        "passengers": [
+          {
+            "first_name": "Anya",
+            "last_name": "Garcia",
+            "dob": "1992-11-12"
+          },
+          {
+            "first_name": "Mei",
+            "last_name": "Garcia",
+            "dob": "1989-12-13"
+          }
+        ]
+      },
+      "observation": "{\"reservation_id\": \"3RK2T9\", \"user_id\": \"anya_garcia_5901\", \"origin\": \"MCO\", \"destination\": \"SFO\", \"flight_type\": \"one_way\", \"cabin\": \"basic_economy\", \"flights\": [{\"origin\": \"MCO\", \"destination\": \"PHX\", \"flight_number\": \"HAT214\", \"date\": \"2024-05-19\", \"price\": 57}, {\"origin\": \"PHX\", \"destination\": \"SFO\", \"flight_number\": \"HAT009\", \"date\": \"2024-05-20\", \"price\": 83}], \"passengers\": [{\"first_name\": \"Anya\", \"last_name\": \"Garcia\", \"dob\": \"1992-11-12\"}, {\"first_name\": \"Mei\", \"last_name\": \"Garcia\", \"dob\": \"1989-12-13\"}], \"payment_history\": [{\"payment_id\": \"gift_card_2550356\", \"amount\": 280}], \"created_at\": \"2024-05-02T06:02:56\", \"total_baggages\": 0, \"nonfree_baggages\": 0, \"insurance\": \"no\"}"
+    },
+    {
+      "role": "assistant",
+      "content": "\n\nYour passenger name has been successfully updated on reservation 3RK2T9. The passenger information is now:\n\n1. Anya Garcia (DOB: 1992-11-12)\n2. Mei Garcia (DOB: 1989-12-13)\n\nYour flight details remain unchanged:\n- One-way trip from Orlando (MCO) to San Francisco (SFO)\n- First leg: Flight HAT214 on May 19, 2024 (MCO to PHX)\n- Second leg: Flight HAT009 on May 20, 2024 (PHX to SFO)\n- Basic Economy cabin\n- No checked bags or travel insurance\n\nIs there anything else you'd like me to help you with regarding your reservation?"
+    },
+    {
+      "role": "user",
+      "content": "###STOP###"
+    }
+  ],
+  "error": null,
+  "run_id": "20261115T065354Z"
+}

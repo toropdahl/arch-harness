@@ -1,0 +1,160 @@
+{
+  "run_name": "thesis_t2_airline_test_langgraph_multi_handoff",
+  "framework": "langgraph",
+  "architecture": "multi_handoff",
+  "env": "airline",
+  "task_index": 44,
+  "trial": 0,
+  "reward": 1.0,
+  "terminated_by": "user_stop",
+  "n_agent_turns": 4,
+  "n_tool_calls": 2,
+  "n_delegations": 0,
+  "n_delegations_refused": 0,
+  "reward_info": {
+    "reward": 1.0,
+    "info": {
+      "r_outputs": 1.0,
+      "outputs": {
+        "4": true
+      }
+    },
+    "actions": [
+      {
+        "name": "get_reservation_details",
+        "kwargs": {
+          "reservation_id": "JMO1MG"
+        }
+      },
+      {
+        "name": "get_user_details",
+        "kwargs": {
+          "user_id": "anya_garcia_5901"
+        }
+      }
+    ]
+  },
+  "user_cost": 0.0,
+  "metrics": {
+    "n_llm_calls": 6,
+    "prompt_tokens": 21662,
+    "cached_tokens": 0,
+    "completion_tokens": 824,
+    "sum_llm_latency_s": 9.306,
+    "cost_usd": 0.003744,
+    "unpriced_models": [],
+    "wall_time_s": 11.374
+  },
+  "calls": [
+    {
+      "role": "triage",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 3030,
+      "cached_tokens": 0,
+      "completion_tokens": 131,
+      "latency_s": 1.3427454573102295,
+      "ts": 1794726003.059134
+    },
+    {
+      "role": "triage",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 3328,
+      "cached_tokens": 0,
+      "completion_tokens": 37,
+      "latency_s": 0.47928076796233654,
+      "ts": 1794726003.5428517
+    },
+    {
+      "role": "triage",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 3674,
+      "cached_tokens": 0,
+      "completion_tokens": 326,
+      "latency_s": 3.5687585920095444,
+      "ts": 1794726007.116297
+    },
+    {
+      "role": "triage",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 3819,
+      "cached_tokens": 0,
+      "completion_tokens": 169,
+      "latency_s": 1.8573341690935194,
+      "ts": 1794726009.3457918
+    },
+    {
+      "role": "triage",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 3877,
+      "cached_tokens": 0,
+      "completion_tokens": 90,
+      "latency_s": 1.0506887529045343,
+      "ts": 1794726010.807732
+    },
+    {
+      "role": "triage",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 3934,
+      "cached_tokens": 0,
+      "completion_tokens": 71,
+      "latency_s": 1.0069873547181487,
+      "ts": 1794726011.9697351
+    }
+  ],
+  "trajectory": [
+    {
+      "role": "user",
+      "content": "Hi, I need to know the total number of suitcases I'm allowed to bring on my flight with confirmation JMO1MG. I'm pretty sure I'm a gold member, so I want the answer as a number, please."
+    },
+    {
+      "role": "tool",
+      "name": "get_reservation_details",
+      "kwargs": {
+        "reservation_id": "JMO1MG"
+      },
+      "observation": "{\"reservation_id\": \"JMO1MG\", \"user_id\": \"anya_garcia_5901\", \"origin\": \"DEN\", \"destination\": \"MIA\", \"flight_type\": \"one_way\", \"cabin\": \"economy\", \"flights\": [{\"origin\": \"DEN\", \"destination\": \"MIA\", \"flight_number\": \"HAT255\", \"date\": \"2024-05-16\", \"price\": 149}], \"passengers\": [{\"first_name\": \"Anya\", \"last_name\": \"Garcia\", \"dob\": \"1992-11-12\"}, {\"first_name\": \"Raj\", \"last_name\": \"Jackson\", \"dob\": \"1956-03-09\"}], \"payment_history\": [{\"payment_id\": \"gift_card_2550356\", \"amount\": 358}], \"created_at\": \"2024-05-13T23:20:29\", \"total_baggages\": 1, \"nonfree_baggages\": 0, \"insurance\": \"yes\"}"
+    },
+    {
+      "role": "tool",
+      "name": "get_user_details",
+      "kwargs": {
+        "user_id": "anya_garcia_5901"
+      },
+      "observation": "{\"name\": {\"first_name\": \"Anya\", \"last_name\": \"Garcia\"}, \"address\": {\"address1\": \"555 Highland Drive\", \"address2\": \"Suite 243\", \"city\": \"San Antonio\", \"country\": \"USA\", \"state\": \"TX\", \"zip\": \"78256\"}, \"email\": \"anya.garcia8816@example.com\", \"dob\": \"1992-11-12\", \"payment_methods\": {\"gift_card_2550356\": {\"source\": \"gift_card\", \"amount\": 149, \"id\": \"gift_card_2550356\"}, \"certificate_7583008\": {\"source\": \"certificate\", \"amount\": 150, \"id\": \"certificate_7583008\"}}, \"saved_passengers\": [{\"first_name\": \"Mei\", \"last_name\": \"Lee\", \"dob\": \"1989-12-13\"}], \"membership\": \"silver\", \"reservations\": [\"82K959\", \"790JYN\", \"BE2L57\", \"CXBB4L\", \"TAMSDK\", \"3RK2T9\", \"VAOW1B\", \"Q4MCUF\", \"JMO1MG\"]}"
+    },
+    {
+      "role": "assistant",
+      "content": "\n\nBased on your reservation JMO1MG, I can see you have 2 passengers in economy class. However, I need to clarify that your membership status is **silver**, not gold.\n\nAs a silver member with economy class tickets, you are entitled to **2 free checked bags per passenger**. With 2 passengers, your total allowance is **4 checked bags**.\n\nCurrently, your reservation shows 1 total baggage checked, which is within your free allowance. You can bring up to 4 suitcases in total without any additional charges."
+    },
+    {
+      "role": "user",
+      "content": "That's 4 suitcases total? Just to be clear, can you confirm the exact number is 4 and not a different count? I need the numeric value."
+    },
+    {
+      "role": "assistant",
+      "content": "\n\nYes, I can confirm the exact number is **4**.\n\nAs a silver member with economy class tickets for 2 passengers, you are entitled to 2 free checked bags per passenger, which equals 4 checked bags total."
+    },
+    {
+      "role": "user",
+      "content": "4."
+    },
+    {
+      "role": "assistant",
+      "content": "\n\nYes, that's correct. You have a total allowance of 4 checked bags for your reservation JMO1MG.\n\nIs there anything else I can help you with regarding your flight?"
+    },
+    {
+      "role": "user",
+      "content": "4. That's the number I needed."
+    },
+    {
+      "role": "assistant",
+      "content": "\n\nPerfect! You have 4 checked bags total for your reservation JMO1MG. \n\nIf you need any other assistance with your flight or reservation, feel free to ask."
+    },
+    {
+      "role": "user",
+      "content": "4. That's the number I needed. ###STOP###"
+    }
+  ],
+  "error": null,
+  "run_id": "20261115T065354Z"
+}

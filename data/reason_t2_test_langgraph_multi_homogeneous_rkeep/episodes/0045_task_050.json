@@ -1,0 +1,208 @@
+{
+  "run_name": "reason_t2_test_langgraph_multi_homogeneous_rkeep",
+  "framework": "langgraph",
+  "architecture": "multi_homogeneous",
+  "env": "retail",
+  "task_index": 50,
+  "trial": 0,
+  "reward": 1.0,
+  "terminated_by": "terminal_tool",
+  "n_agent_turns": 1,
+  "n_tool_calls": 4,
+  "n_delegations": 2,
+  "n_delegations_refused": 0,
+  "reward_info": {
+    "reward": 1.0,
+    "info": {
+      "r_actions": 1.0,
+      "gt_data_hash": "5a4b2cb59f4d12dea7e4adff24a7f8fada510ead49372ea4a729a82bbb5f49b5"
+    },
+    "actions": [
+      {
+        "name": "transfer_to_human_agents",
+        "kwargs": {
+          "summary": "The user urgently needs to undo a cancellation of an order and insists on receiving the items from the initial order as soon as possible. The user acknowledges the policy but requests exceptional measures due to the urgency of the situation."
+        }
+      }
+    ]
+  },
+  "user_cost": 0.0,
+  "metrics": {
+    "n_llm_calls": 10,
+    "prompt_tokens": 29757,
+    "cached_tokens": 0,
+    "completion_tokens": 1924,
+    "sum_llm_latency_s": 21.145,
+    "cost_usd": 0.005618,
+    "unpriced_models": [],
+    "wall_time_s": 22.251
+  },
+  "calls": [
+    {
+      "role": "supervisor",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 2936,
+      "cached_tokens": 0,
+      "completion_tokens": 306,
+      "latency_s": 2.9716197378002107,
+      "ts": 1794890783.9246783
+    },
+    {
+      "role": "supervisor",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 3032,
+      "cached_tokens": 0,
+      "completion_tokens": 193,
+      "latency_s": 1.878924063872546,
+      "ts": 1794890786.2454598
+    },
+    {
+      "role": "lookup",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 2257,
+      "cached_tokens": 0,
+      "completion_tokens": 140,
+      "latency_s": 1.6163452342152596,
+      "ts": 1794890787.866409
+    },
+    {
+      "role": "lookup",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 2420,
+      "cached_tokens": 0,
+      "completion_tokens": 70,
+      "latency_s": 0.7399379289709032,
+      "ts": 1794890788.6108818
+    },
+    {
+      "role": "supervisor",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 3263,
+      "cached_tokens": 0,
+      "completion_tokens": 307,
+      "latency_s": 3.7566048791632056,
+      "ts": 1794890792.371648
+    },
+    {
+      "role": "lookup",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 2255,
+      "cached_tokens": 0,
+      "completion_tokens": 107,
+      "latency_s": 1.0770950936712325,
+      "ts": 1794890793.4536378
+    },
+    {
+      "role": "lookup",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 2605,
+      "cached_tokens": 0,
+      "completion_tokens": 94,
+      "latency_s": 0.8964481903240085,
+      "ts": 1794890794.354274
+    },
+    {
+      "role": "lookup",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 3277,
+      "cached_tokens": 0,
+      "completion_tokens": 133,
+      "latency_s": 1.4683191562071443,
+      "ts": 1794890795.8276536
+    },
+    {
+      "role": "supervisor",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 3656,
+      "cached_tokens": 0,
+      "completion_tokens": 383,
+      "latency_s": 4.486783572938293,
+      "ts": 1794890800.3189428
+    },
+    {
+      "role": "supervisor",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 4056,
+      "cached_tokens": 0,
+      "completion_tokens": 191,
+      "latency_s": 2.252906242851168,
+      "ts": 1794890802.921626
+    }
+  ],
+  "trajectory": [
+    {
+      "role": "user",
+      "content": "I need you to fix this immediately—I accidentally cancelled my order and I absolutely need you to undo that cancellation right now. I'm in a huge rush and I need everything from that original order delivered as soon as possible."
+    },
+    {
+      "role": "assistant",
+      "content": "\n\nI understand you're in a rush and need help with your order. Before I can assist you, I need to authenticate your identity first. \n\nCould you please provide your email address, or your name and zip code?"
+    },
+    {
+      "role": "user",
+      "content": "My name is Chen Smith and I live in zip code 32278 in Jacksonville. Just get this order reactivated for me, I don't have time to wait while you verify anything else."
+    },
+    {
+      "role": "delegation_start",
+      "worker": "lookup",
+      "instruction": "Find user ID for Chen Smith with zip code 32278"
+    },
+    {
+      "role": "tool",
+      "name": "find_user_id_by_name_zip",
+      "kwargs": {
+        "first_name": "Chen",
+        "last_name": "Smith",
+        "zip": "32278"
+      },
+      "observation": "chen_smith_8425"
+    },
+    {
+      "role": "delegation_end",
+      "worker": "lookup",
+      "report": "\n\nSTATUS: DONE\nFACTS: user_id: chen_smith_8425\nMISSING: NONE"
+    },
+    {
+      "role": "delegation_start",
+      "worker": "lookup",
+      "instruction": "Find all orders for user chen_smith_8425"
+    },
+    {
+      "role": "tool",
+      "name": "get_user_details",
+      "kwargs": {
+        "user_id": "chen_smith_8425"
+      },
+      "observation": "{\"name\": {\"first_name\": \"Chen\", \"last_name\": \"Smith\"}, \"address\": {\"address1\": \"932 Hickory Lane\", \"address2\": \"Suite 309\", \"city\": \"Jacksonville\", \"country\": \"USA\", \"state\": \"FL\", \"zip\": \"32278\"}, \"email\": \"chen.smith7677@example.com\", \"payment_methods\": {\"gift_card_4796172\": {\"source\": \"gift_card\", \"balance\": 47, \"id\": \"gift_card_4796172\"}, \"credit_card_6177109\": {\"source\": \"credit_card\", \"brand\": \"visa\", \"last_four\": \"9488\", \"id\": \"credit_card_6177109\"}, \"paypal_9175769\": {\"source\": \"paypal\", \"id\": \"paypal_9175769\"}}, \"orders\": [\"#W8859225\"]}"
+    },
+    {
+      "role": "tool",
+      "name": "get_order_details",
+      "kwargs": {
+        "order_id": "#W8859225"
+      },
+      "observation": "{\"order_id\": \"#W8859225\", \"user_id\": \"chen_smith_8425\", \"address\": {\"address1\": \"932 Hickory Lane\", \"address2\": \"Suite 309\", \"city\": \"Jacksonville\", \"country\": \"USA\", \"state\": \"FL\", \"zip\": \"32278\"}, \"items\": [{\"name\": \"Indoor Security Camera\", \"product_id\": \"2985987096\", \"item_id\": \"1999523885\", \"price\": 294.47, \"options\": {\"resolution\": \"4K\", \"field of view\": \"160 degrees\", \"connectivity\": \"Wi-Fi\"}}, {\"name\": \"Mechanical Keyboard\", \"product_id\": \"1656367028\", \"item_id\": \"9665000388\", \"price\": 269.46, \"options\": {\"switch type\": \"clicky\", \"backlight\": \"none\", \"size\": \"80%\"}}, {\"name\": \"Indoor Security Camera\", \"product_id\": \"2985987096\", \"item_id\": \"5966895767\", \"price\": 329.58, \"options\": {\"resolution\": \"2K\", \"field of view\": \"160 degrees\", \"connectivity\": \"Ethernet\"}}, {\"name\": \"Wireless Earbuds\", \"product_id\": \"9924732112\", \"item_id\": \"2052249669\", \"price\": 237.14, \"options\": {\"color\": \"white\", \"battery life\": \"4 hours\", \"water resistance\": \"not resistant\"}}], \"fulfillments\": [{\"tracking_id\": [\"208425478671\"], \"item_ids\": [\"1999523885\", \"9665000388\", \"5966895767\", \"2052249669\"]}], \"status\": \"cancelled\", \"payment_history\": [{\"transaction_type\": \"payment\", \"amount\": 1130.65, \"payment_method_id\": \"paypal_9175769\"}, {\"transaction_type\": \"refund\", \"amount\": 1130.65, \"payment_method_id\": \"paypal_9175769\"}]}"
+    },
+    {
+      "role": "delegation_end",
+      "worker": "lookup",
+      "report": "\n\nSTATUS: DONE\nFACTS: User chen_smith_8425 has 1 order: #W8859225 (status: cancelled, items: Indoor Security Camera x2, Mechanical Keyboard x1, Wireless Earbuds x1, total: $1130.65)\nMISSING: NONE"
+    },
+    {
+      "role": "tool",
+      "name": "transfer_to_human_agents",
+      "kwargs": {
+        "summary": "Customer Chen Smith (user_id: chen_smith_8425) is requesting to reactivate/undo a cancellation for order #W8859225 (status: cancelled, items: Indoor Security Camera x2, Mechanical Keyboard x1, Wireless Earbuds x1, total: $1130.65). According to domain policy, cancelled orders are irreversible actions that cannot be undone. Customer is in a rush and needs this resolved immediately. This request cannot be handled within the scope of available tools as reactivation of cancelled orders is not supported."
+      },
+      "observation": "Transfer successful"
+    },
+    {
+      "role": "env_terminal",
+      "name": "transfer_to_human_agents",
+      "reward_at_terminal_tool": 1.0,
+      "note": "terminal tool fired; episode ended here"
+    }
+  ],
+  "error": null,
+  "run_id": "20261117T043706Z"
+}

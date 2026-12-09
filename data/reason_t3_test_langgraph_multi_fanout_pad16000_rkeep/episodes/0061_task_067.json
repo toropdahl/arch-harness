@@ -1,0 +1,193 @@
+{
+  "run_name": "reason_t3_test_langgraph_multi_fanout_pad16000_rkeep",
+  "framework": "langgraph",
+  "architecture": "multi_fanout",
+  "env": "retail",
+  "task_index": 67,
+  "trial": 0,
+  "reward": 0.0,
+  "terminated_by": "terminal_tool",
+  "n_agent_turns": 3,
+  "n_tool_calls": 1,
+  "n_delegations": 1,
+  "n_delegations_refused": 0,
+  "reward_info": {
+    "reward": 0.0,
+    "info": {
+      "r_outputs": 0.0,
+      "outputs": {
+        "829.43": false
+      }
+    },
+    "actions": [
+      {
+        "name": "find_user_id_by_name_zip",
+        "kwargs": {
+          "first_name": "Noah",
+          "last_name": "Ito",
+          "zip": "98178"
+        }
+      },
+      {
+        "name": "find_user_id_by_name_zip",
+        "kwargs": {
+          "first_name": "Noah",
+          "last_name": "Ito",
+          "zip": "98186"
+        }
+      },
+      {
+        "name": "find_user_id_by_name_zip",
+        "kwargs": {
+          "first_name": "Noah",
+          "last_name": "Ito",
+          "zip": "98187"
+        }
+      },
+      {
+        "name": "get_user_details",
+        "kwargs": {
+          "user_id": "noah_ito_3850"
+        }
+      },
+      {
+        "name": "get_order_details",
+        "kwargs": {
+          "order_id": "#W6729841"
+        }
+      }
+    ]
+  },
+  "user_cost": 0.0,
+  "metrics": {
+    "n_llm_calls": 7,
+    "prompt_tokens": 23787,
+    "cached_tokens": 0,
+    "completion_tokens": 1779,
+    "sum_llm_latency_s": 25.724,
+    "cost_usd": 0.004635,
+    "unpriced_models": [],
+    "wall_time_s": 27.569
+  },
+  "calls": [
+    {
+      "role": "supervisor",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 3237,
+      "cached_tokens": 0,
+      "completion_tokens": 182,
+      "latency_s": 1.8724863422103226,
+      "ts": 1794980894.690262
+    },
+    {
+      "role": "supervisor",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 3369,
+      "cached_tokens": 0,
+      "completion_tokens": 119,
+      "latency_s": 1.2139077950268984,
+      "ts": 1794980896.4171095
+    },
+    {
+      "role": "lookup",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 2261,
+      "cached_tokens": 0,
+      "completion_tokens": 539,
+      "latency_s": 7.333250857889652,
+      "ts": 1794980903.7555873
+    },
+    {
+      "role": "supervisor",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 3551,
+      "cached_tokens": 0,
+      "completion_tokens": 87,
+      "latency_s": 2.227862092666328,
+      "ts": 1794980905.9875348
+    },
+    {
+      "role": "supervisor",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 3557,
+      "cached_tokens": 0,
+      "completion_tokens": 272,
+      "latency_s": 6.546005281154066,
+      "ts": 1794980913.1893833
+    },
+    {
+      "role": "supervisor",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 3661,
+      "cached_tokens": 0,
+      "completion_tokens": 473,
+      "latency_s": 5.3685250780545175,
+      "ts": 1794980919.0345592
+    },
+    {
+      "role": "supervisor",
+      "model": "qwen3.5-35b-a3b",
+      "prompt_tokens": 4151,
+      "cached_tokens": 0,
+      "completion_tokens": 107,
+      "latency_s": 1.1621684888377786,
+      "ts": 1794980920.3413315
+    }
+  ],
+  "trajectory": [
+    {
+      "role": "user",
+      "content": "Hi, I'm NoNo. I was hoping you could help me figure out how much I paid for my most recent order, but I don't even remember when I placed it."
+    },
+    {
+      "role": "assistant",
+      "content": "\n\nHello NoNo! I'd be happy to help you find information about your most recent order. To get started, I need to authenticate your identity first. \n\nCould you please provide me with either:\n- Your email address, or\n- Your zip code (along with your name which you've already shared)\n\nOnce I can verify your identity, I'll be able to look up your order information for you."
+    },
+    {
+      "role": "user",
+      "content": "Sure, my zip code is 98178... wait, no, that's wrong. It's actually 98186. Let me know if that works!"
+    },
+    {
+      "role": "delegation_start",
+      "worker": "lookup",
+      "instruction": "user NoNo with zip code 98186: find user id and profile information"
+    },
+    {
+      "role": "delegation_end",
+      "worker": "lookup",
+      "report": "\n\nSTATUS: BLOCKED\nFACTS: Instruction provided user name \"NoNo\" and zip code \"98186\"\nMISSING: last name (required parameter for find_user_id_by_name_zip function)"
+    },
+    {
+      "role": "assistant",
+      "content": "\n\nI need your last name to complete the authentication process. Could you please provide your full name (first and last name) along with your zip code 98186?"
+    },
+    {
+      "role": "user",
+      "content": "My first name is Noah, but everyone just calls me NoNo. I'm not sure what my last name is, though—I usually just go by NoNo."
+    },
+    {
+      "role": "assistant",
+      "content": "\n\nI understand you go by NoNo and your first name is Noah. Since I need a last name to authenticate you using your name and zip code, could you please provide your email address instead? That's another way I can verify your identity and look up your order information."
+    },
+    {
+      "role": "user",
+      "content": "Oh, I don't have my email handy right now. Is there any other way we can look up my account? I really just need to know the total for that last order I placed."
+    },
+    {
+      "role": "tool",
+      "name": "transfer_to_human_agents",
+      "kwargs": {
+        "summary": "Customer Noah (goes by NoNo) wants to know the total of their most recent order. Cannot authenticate user - they don't have email handy and don't know their last name. Only provided first name \"Noah\" and zip code \"98186\", but authentication requires last name for name+zip lookup. Needs human agent to help with alternative identity verification methods."
+      },
+      "observation": "Transfer successful"
+    },
+    {
+      "role": "env_terminal",
+      "name": "transfer_to_human_agents",
+      "reward_at_terminal_tool": 0.0,
+      "note": "terminal tool fired; episode ended here"
+    }
+  ],
+  "error": null,
+  "run_id": "20261118T051541Z"
+}
