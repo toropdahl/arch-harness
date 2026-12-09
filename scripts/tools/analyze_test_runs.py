@@ -1,20 +1,10 @@
 #!/usr/bin/env python3
-"""Analysis of the 2026-10-25 GPU test-split runs, with dependency-free SVGs.
+"""Analysis of the exploratory test-split runs of October 2026 (qwen3.5-397b).
 
-Reads the three post-fix full runs (single, multi_homogeneous,
-multi_stateful_ledger; 115 tasks x 1 trial, qwen3.5-397b), the pre-fix runs
-from 2026-10-18/19 (rescored where the trajectory allows it), and every
-trajectory file available, and joins them to the tau-bench task definitions.
+    python scripts/tools/analyze_test_runs.py --out <folder>
 
-    python scripts/tools/analyze_test_runs.py
-    python scripts/tools/analyze_test_runs.py --out notes/figures/2026-10-25
-
-Writes one SVG per figure plus stats.json (every number quoted in
-notes/2026-10-25-test-runs.md) and prints a text summary.
-
-Rescoring: an episode whose trajectory holds an env_terminal entry takes
-reward_at_terminal_tool, as in scripts/tools/rescore.py. The old single run
-exists only as a log, so it cannot be rescored and is an UPPER BOUND.
+Writes dependency-free SVG figures and a stats.json. Not used in the thesis;
+other tools import its helpers.
 """
 
 from __future__ import annotations
@@ -59,8 +49,8 @@ TRAJECTORIES = {
 TRAJ_LABEL = {"homog_old": "homog Oct 18 (115)", "trans_old": "trans_reads Oct 19 (115)",
               "ledger_pre": "ledger Oct 24 (17)", "homog_new": "homog Oct 25 (28)"}
 
-# reference palette (dataviz skill, light mode). Colour follows the ARM; an
-# older run of the same arm keeps the hue and is drawn hollow.
+# Colour follows the arm; an older run of the same arm keeps the hue and is
+# drawn hollow.
 SURFACE, INK, INK2, MUTED, GRID, AXIS = ("#fcfcfb", "#0b0b0b", "#52514e",
                                          "#898781", "#e1e0d9", "#c3c2b7")
 ARM_COLOUR = {"single": "#2a78d6", "homog": "#eb6834", "ledger": "#1baf7a",

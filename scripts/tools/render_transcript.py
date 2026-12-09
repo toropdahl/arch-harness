@@ -1,17 +1,12 @@
 #!/usr/bin/env python3
-"""Render one episode from a tau-bench results file into a clean Markdown transcript.
+"""Render one episode of an episodes.jsonl file as a readable Markdown transcript.
 
-Reads a single episode (default: the last) from an episodes.jsonl file, builds a
-faithful plain-text rendering of its trajectory, then asks an OpenAI model to
-reformat that into a readable Markdown document. The model is told to preserve
-content exactly and only improve formatting, so tool arguments and observations
-are never altered.
+    python scripts/tools/render_transcript.py results/<run>/episodes.jsonl [--index N]
+    python scripts/tools/render_transcript.py ... --dry-run    # the plain rendering
 
-Usage:
-    export OPENAI_API_KEY=sk-...
-    python render_transcript.py results/<run>/episodes.jsonl
-    python render_transcript.py results/<run>/episodes.jsonl --index -1 --out transcripts
-    python render_transcript.py results/<run>/episodes.jsonl --dry-run   # no API call, prints the raw rendering
+A plain rendering is built from the trajectory, and an OpenAI model (needs
+OPENAI_API_KEY) only reformats it, told to keep every message, argument and
+result unchanged. --dry-run makes no API call.
 """
 
 from __future__ import annotations

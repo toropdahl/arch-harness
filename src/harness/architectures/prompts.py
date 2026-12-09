@@ -1,17 +1,10 @@
-"""The text every agent actually sees.
+"""The text every agent sees: the worker role frame, the coordination protocol
+(shown to both sides of every delegation), the handoff prompts and the
+role-specific policy slice.
 
-Three things are assembled here and nowhere else: the role frame telling a
-worker it is not talking to a customer, the coordination protocol shown to BOTH
-sides of every hand-off, and the role-specific policy slice.
-
-Assembly goes through worker_prompt() / supervisor_prompt() only. Formatting a
-template directly is what previously broke a solver when a placeholder was
-added, and centralising it is what lets a test assert the two frameworks show
-byte-identical prompts.
-
-The protocol's statement about what workers remember is generated from the
-memory mode: a contract that described the system falsely would have the
-supervisor coordinating against a wrong model of it.
+Prompts are assembled only through the builder functions (worker_prompt,
+supervisor_prompt, handoff_prompt), which both frameworks share, so a test can
+assert that they show byte-identical prompts.
 """
 
 from __future__ import annotations
@@ -93,6 +86,8 @@ reply to the customer in plain text.
 {wiki}"""
 
 
+# Tells a worker how to read a policy that was written for the agent talking to
+# the customer.
 WORKER_ROLE_FRAME = """You are a specialist agent executing one instruction \
 for a customer service supervisor. You are NOT talking to a customer and you \
 never will be.
@@ -110,6 +105,7 @@ error text verbatim and say what you need in order to retry.
 """
 
 
+# What the protocol says workers remember, per memory mode.
 _MEMORY_RULE = {
     MEMORY_NONE: (
         "A specialist has no memory of\n  earlier delegations and cannot see "
@@ -125,6 +121,7 @@ _MEMORY_RULE = {
 }
 
 
+# Extra role-frame lines telling a worker what it remembers, per memory mode.
 _MEMORY_FRAME = {
     MEMORY_NONE: "",
     MEMORY_FULL: (
@@ -195,9 +192,7 @@ Rules for the three lines:
 """
 
 
-# The domain's own nouns in the supervisor prompt and the protocol. The
-# retail entries are the text these templates held before airline existed,
-# verbatim, so retail prompts are unchanged byte for byte.
+# The domain's own nouns for the supervisor prompt and the protocol.
 _DOMAIN_TEXT = {
     "retail": {
         "specialists": (
@@ -253,12 +248,8 @@ _DOMAIN_TEXT = {
 
 def coordination_protocol(memory: str = MEMORY_NONE,
                           domain: str = "retail") -> str:
-    """The shared contract, told truthfully about what workers remember.
-
-    Both sides of every hand-off see this same text; if it claimed workers were
-    stateless while they were not, the supervisor would be coordinating against
-    a false model of the system.
-    """
+    """The contract shown to the supervisor and the workers alike, stating
+    truthfully what workers remember under the given memory mode."""
     text = _DOMAIN_TEXT[domain]
     return COORDINATION_PROTOCOL_TEMPLATE.format(
         memory_rule=_MEMORY_RULE[memory], ids_opaque=text["ids_opaque"],
@@ -410,11 +401,8 @@ do, hand off to the triage agent.""",
 }
 
 
-# ONE_HANDOFF_PER_TURN: at most one handoff between two customer messages.
-# Without it, two memoryless agents can bounce a failing request forever: in
-# the first dev runs the action agent's write failed, it handed back, triage
-# saw the same conversation and handed straight back, and the write was
-# retried until the cap of 20 (2/20 SDK episodes; LangGraph twice in one).
+# One handoff per customer message (ONE_HANDOFF_PER_TURN): without it, the two
+# agents can pass a failing request back and forth until the delegation cap.
 
 # The handoff tool and the note, shared so both frameworks show the model the
 # same tool description and the same note framing.
@@ -432,12 +420,10 @@ def handoff_tool_description(target: str) -> str:
             f"output.")
 
 
-# A handoff the harness refuses, as the tool result the sender reads: the
-# per-episode cap, or ONE_HANDOFF_PER_TURN. Shared so both frameworks show the
-# model the same text. LangGraph returns it from the handoff tool itself; the
-# SDK hides the handoff tool while a rule applies (is_enabled) and returns it
-# for a call to the hidden tool (openai_sdk_handoff._tool_not_found). Until
-# 7 Nov 2026 such a call raised in the SDK and the episode crashed.
+# The tool result an agent reads when the harness refuses its handoff (the cap,
+# or one handoff per customer message), shared so both frameworks show the same
+# text. LangGraph returns it from the handoff tool; the SDK hides the tool while
+# a rule applies and returns it for a call to the hidden tool.
 HANDOFF_REFUSED_CAP = (
     "Error: this conversation has used its budget of {max_delegations} "
     "handoffs. No further handoff is possible. Help the customer yourself, "
@@ -449,9 +435,8 @@ HANDOFF_REFUSED_TURN = (
     "Reply to the customer yourself: explain any problem, or ask for what "
     "you need.")
 
-# how the second refusal is logged (TauSession.log_delegation_refused), so
-# the two reasons can be told apart in a trajectory; the cap keeps the
-# logger's default note
+# How a refusal under the one-per-message rule is logged, to tell it apart from
+# the cap in a trajectory.
 HANDOFF_REFUSED_TURN_NOTE = ("one handoff per customer message: handed off "
                              "since the customer last spoke")
 
@@ -473,10 +458,8 @@ def supervisor_prompt(layout: str, wiki: str,
                       domain: str = "retail") -> str:
     """Assemble the supervisor's full system prompt for a tool layout.
 
-    Airline has the strict layout only, without fan-out: the orchestrator_writes
-    prompt and the fan-out rule are written in retail's terms (orders,
-    products, variants). AIRLINE_ARCHITECTURES in scripts/run.py stops other
-    arms before they start.
+    Airline has only the strict layout without fan-out: the other prompts are
+    written in retail's terms (orders, products, variants).
     """
     if domain != "retail" and (fanout or layout == ORCHESTRATOR_WRITES):
         raise ValueError(f"{domain}: only the strict supervisor layout, "

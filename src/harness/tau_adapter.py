@@ -1,18 +1,12 @@
-"""Adapter between framework agents and the tau-bench environment loop.
+"""The boundary between the agents and the tau-bench environment.
 
-Critical invariant: tau-bench computes reward from the state of the
-environment database, and that database is only mutated through
-``env.step``. Framework agents must therefore never invoke tau-bench tool
-functions directly; every tool call and every user-facing reply goes
-through this session.
-
-An episode looks like:
+tau-bench scores the database, which only env.step may change, so every tool
+call and every reply to the customer goes through a TauSession:
 
     session = TauSession.start(cfg, task_index)
-    obs = session.initial_observation          # first user message
-    ... agent calls session.call_tool(...) any number of times ...
-    obs, done = session.respond("...")         # reply to the simulated user
-    ... repeat until done or session.turns_exhausted ...
+    obs = session.initial_observation        # the first customer message
+    session.call_tool(...)                   # any number of times
+    obs, done = session.respond("...")       # reply to the simulated user
     result = session.finish()
 """
 
@@ -48,6 +42,12 @@ class EpisodeResult:
 
 
 class TauSession:
+    """One episode against a tau-bench environment.
+
+    Each public method takes the lock and delegates to a private method, so tool
+    calls that a framework runs in parallel threads cannot interleave.
+    """
+
     def __init__(self, env, task_index: int, max_turns: int,
                  max_delegations: int = 20,
                  max_episode_seconds: float = 420.0,
@@ -64,16 +64,10 @@ class TauSession:
         self.max_episode_seconds = max_episode_seconds
         self._started = time.monotonic()
         self.n_turns = 0
-        # env.step is the one serialization point this harness must protect.
-        # LangGraph's tool node runs a turn's parallel tool calls in THREADS,
-        # so without this lock several threads can be inside env.step at once,
-        # and `self.n_tool_calls += 1` (a load-add-store, not an atomic op) can
-        # lose updates while interleaved env.step calls mutate the tau-bench
-        # database -- which is what the reward is computed from.
-        #
-        # RLock, not Lock: a terminal tool inside call_tool reaches
-        # _capture_info, and keeping the whole family reentrant means a future
-        # caller cannot deadlock itself by nesting two guarded methods.
+        # Serializes env.step: LangGraph runs a turn's parallel tool calls in
+        # threads, and interleaved env.step calls would corrupt both the counters
+        # and the database the reward is computed from. Reentrant, so guarded
+        # methods can call each other.
         self._lock = threading.RLock()
         self.n_tool_calls = 0
         self.n_delegations = 0
@@ -120,6 +114,7 @@ class TauSession:
         return self.env.wiki
 
     def call_tool(self, name: str, kwargs: dict[str, Any]) -> str:
+        """Run a tool through env.step; returns the observation the agent sees."""
         with self._lock:
             return self._call_tool(name, kwargs)
 
@@ -132,9 +127,8 @@ class TauSession:
                     "Make no further tool calls. Reply to the customer now.")
         self.n_tool_calls += 1
         resp = self.env.step(Action(name=name, kwargs=kwargs))
-        # 23% of delegations exhausted their step budget repeating one failing
-        # call. The protocol forbids it and is ignored, so say it louder in the
-        # one place the model cannot skip: the tool result itself.
+        # Agents often repeat an identical failing call despite the prompt rule
+        # against it, so a repeat is flagged in the tool result itself.
         observation = resp.observation
         if str(observation).startswith("Error"):
             key = (name, json.dumps(kwargs, sort_keys=True, default=str))
@@ -146,8 +140,8 @@ class TauSession:
                     f"{n} times and it has failed every time. It will not "
                     f"succeed. Stop calling it. Report STATUS: BLOCKED and "
                     f"name in MISSING what you need in order to proceed.]")
-        # context-load experiment: pad what the AGENT sees, after env.step has
-        # already run -- the database, and so the reward, never see it
+        # Context-load padding is added to what the agent sees, after env.step,
+        # so the database and the reward never see it.
         observation, pad = pad_observation(observation, name, kwargs,
                                            self.task_index, self.context_load,
                                            self._catalog)
@@ -157,26 +151,11 @@ class TauSession:
             entry.update(pad)
         self.trajectory.append(entry)
         if resp.done:
-            # tau-bench treats some tools (transfer_to_human_agents) as
-            # terminal: env.step scores the episode right there and the episode
-            # is over. The session MUST stop here.
-            #
-            # Letting it continue -- which this adapter used to do, to avoid a
-            # "behaviour change" -- silently corrupted the reward. Env's
-            # calculate_reward() reloads the database and replays the gold
-            # actions to build the reference hash, and never restores the
-            # agent's state:
-            #
-            #     data_hash = self.get_data_hash()      # agent state
-            #     self.data = self.data_load_func()     # reset
-            #     for action in self.task.actions: self.step(action)
-            #     gt_data_hash = self.get_data_hash()   # env.data is now GOLD
-            #
-            # So after the terminal tool the live database held the gold state.
-            # Scoring again at ###STOP### then compared gold against gold and
-            # r_actions was automatically true. 178 episodes across 20 runs
-            # were affected and 158 of them scored 1.0, biasing results toward
-            # whichever arm escalated most -- the multi-agent arms.
+            # A terminal tool (transfer_to_human_agents) makes env.step score
+            # the episode, and the session must stop here. Scoring replays the
+            # reference actions on the live database and leaves it in the
+            # reference state, so scoring again later would compare the
+            # reference with itself and always pass.
             self.done = True
             self.reward = resp.reward
             self.terminated_by = "terminal_tool"
@@ -196,25 +175,15 @@ class TauSession:
 
     @property
     def time_exhausted(self) -> bool:
-        """True once the episode has run past its wall-clock ceiling.
-
-        Needed because the delegation cap bounds worker spend only: the
-        supervisor's outer loop can run max_turns customer turns, each allowing
-        agent_call_budget model calls over an accumulating message list. A
-        stuck episode otherwise blocks the whole run when concurrency is 1.
-        """
+        """True once the episode has passed its wall-clock ceiling: a backstop
+        for the outer loop, which the delegation cap does not bound."""
         return self.elapsed_s > self.max_episode_seconds
 
     @property
     def delegations_exhausted(self) -> bool:
-        """True once the per-episode delegation cap is reached.
-
-        The cap exists because a delegation is one model call to the supervisor
-        but up to MAX_WORKER_STEPS calls inside a worker, so the supervisor's
-        own budget does not bound the real cost. Solvers check this and report
-        back instead of running the worker, which keeps the episode alive long
-        enough to reach a genuine tau-bench reward.
-        """
+        """True once the delegation cap (or the time ceiling) is reached.
+        Solvers then refuse the delegation instead of running a worker, so the
+        episode still ends with a real tau-bench reward."""
         return (self.n_delegations >= self.max_delegations
                 or self.time_exhausted)
 
@@ -237,13 +206,8 @@ class TauSession:
             return self._log_memory_injection(role, text)
 
     def _log_memory_injection(self, role: str, text: str) -> None:
-        """Record extra context handed to a worker (e.g. the attempt ledger).
-
-        The injected text is deliberately not stored in the worker's history --
-        it is regenerated each delegation so it cannot compound -- which also
-        means it would otherwise leave no trace at all. Logging it here is what
-        makes the mechanism observable after the fact.
-        """
+        """Record extra context handed to a worker (the attempt ledger). It is
+        never stored in the worker's history, so this entry is its only trace."""
         self.trajectory.append(
             {"role": "memory_injection", "worker": role,
              "chars": len(text), "text": text}
@@ -298,7 +262,8 @@ class TauSession:
             return self._respond_guarded(content)
 
     def _respond_guarded(self, content: str) -> tuple[str, bool]:
-        """Send a message to the simulated user. Returns (user_reply, done)."""
+        """Like _respond, but ends the episode instead once the time ceiling
+        has passed."""
         if self.time_exhausted and not self.done:
             self.done = True
             self.terminated_by = "time_limit"
@@ -345,10 +310,8 @@ class TauSession:
     RATE_LIMIT_MARKERS = ("ratelimit", "rate limit", "rate_limit",
                           "error code: 429", "429 -")
     # The prompt outgrew the serving context window (vLLM --max-model-len,
-    # OpenAI context_length_exceeded). Expected only under the context-load
-    # experiment, where it is a consequence of the manipulation interacting
-    # with a serving limit -- not an architecture failure and not a normal
-    # agent bug -- so it is labelled and reported separately.
+    # OpenAI context_length_exceeded). Under context load this is an outcome of
+    # the manipulation, not an agent bug, so it gets its own label.
     CONTEXT_OVERFLOW_MARKERS = ("maximum context length", "context_length_exceeded",
                                 "maximum model length", "max_model_len",
                                 "context window")

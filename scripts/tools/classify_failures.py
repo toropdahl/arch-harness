@@ -1,33 +1,25 @@
 #!/usr/bin/env python3
-"""Classify failed retail/airline episodes by comparing writes with gold, and
-(for handoff runs) show what the action agent did with triage's note.
+"""Classify failed episodes by comparing their writes with the reference solution.
 
     python scripts/tools/classify_failures.py results/A results/B ...
     python scripts/tools/classify_failures.py --tasks 3,4,5 results/A results/B
 
-Each results dir is read as its latest episode per task (resumed runs merge).
---tasks restricts every dir to those task indices (e.g. the HARD subset in
-shell_scripts/run_handoff_night.sh); without it, the tasks common to all dirs
-are used, so the columns are always on the same tasks.
+Each folder is read as its latest episode per task, on the tasks common to all
+folders (or --tasks). A failed episode gets exactly one class:
 
-Failure classes (a failed episode gets exactly one):
     crash                      error logged (agent_error, context_overflow)
-    writes right, answer ...   the writes equal gold but r_outputs failed
-    wrote, gold has none       gold has no write, the agent wrote
-    escalated, gold writes     gold writes, the agent wrote nothing and
-                               transferred to a human
-    no write, gold writes      gold writes, the agent wrote nothing
-    right write, wrong args    same write tools as gold, different arguments
-    missing write              a subset of gold's write tools
-    extra write                a superset of gold's write tools
+    writes right, answer ...   the writes equal the reference, r_outputs failed
+    wrote, gold has none       the reference has no write, the agent wrote
+    escalated, gold writes     the reference writes, the agent wrote nothing
+                               and transferred to a human
+    no write, gold writes      the reference writes, the agent wrote nothing
+    right write, wrong args    the same write tools, different arguments
+    missing write              a subset of the reference's write tools
+    extra write                a superset of the reference's write tools
     different writes           anything else
 
-Handoff table (dirs with handoff entries): handoffs to the action agent and
-how many of them it answered with a write before any reply to the customer
-(triage had already settled the change and got the yes), action-agent writes
-made without any action-agent lookup since the handoff, lookups per episode,
-and each action write by whether triage's note contained gold's ids ("note
-right") and whether the write equals gold ("write right").
+Handoff runs also get a table of how the action agent's writes relate to
+triage's note.
 """
 
 from __future__ import annotations

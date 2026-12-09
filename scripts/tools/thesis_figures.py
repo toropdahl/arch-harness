@@ -1,28 +1,15 @@
 #!/usr/bin/env python3
-"""pgfplots figures and tables for the thesis runs (shell_scripts/plans/thesis.txt).
+"""pgfplots figures, tables and statistics for the thesis runs.
 
-    python scripts/tools/thesis_figures.py                  # -> report/figures/thesis
-    tectonic report/figures/thesis/catalogue.tex            # every figure in one PDF
+    python scripts/tools/thesis_figures.py    # -> report/figures/thesis
 
-Reads results/thesis_t<k>_[airline_]test_<framework>_<arch>[_pad<N>]/episodes.jsonl.
-A run counts once it has an episode for every task (115 retail, 50 airline), so a
-run still in progress is left out; a figure with no finished runs is skipped and
-one with some cells missing is drawn with what there is. Rerun after each night
-to fill the gaps.
-
-Statistics follow the report's plan (sec:metrics): a cell's success pools its
-trials as per-task means with a 95% bootstrap interval that resamples tasks
-(2000 resamples); one trial against another is an exact McNemar test on the
-paired tasks; pooled cells are compared with a Wilcoxon signed-rank test on the
-per-task means; a difference in differences gets a paired task bootstrap.
-
-Writes, into --out:
-  <name>.tex      one tikzpicture per figure; \\input it inside a figure (needs
-                  pgfplots, \\usetikzlibrary{patterns} and xcolor)
-  tab_<name>.tex  booktabs tables
-  catalogue.tex   every figure and table with a draft caption, set at the ICLR
-                  text width, to compile and choose from
-  stats.txt       the numbers the results section quotes
+Reads the runs of shell_scripts/plans/thesis.txt; a run counts once it has every
+task (115 retail, 50 airline). Statistics: per-task means over the trials with a
+95% bootstrap interval over tasks, exact McNemar between trials, Wilcoxon
+signed-rank between pooled cells, and a paired task bootstrap for differences in
+differences. Writes one tikzpicture per figure, booktabs tables, catalogue.tex
+(every figure with a draft caption) and stats.txt (the numbers the Results
+chapter quotes).
 """
 from __future__ import annotations
 
@@ -56,8 +43,8 @@ PAD_TOOLS = {"get_user_details", "get_order_details", "get_product_details",
              "list_all_product_types",                      # retail (config.ContextLoad)
              "get_reservation_details", "list_all_airports"}  # airline
 
-# label, colour (as report_figures.py), mark; in this order no two neighbours
-# fail the dataviz palette validator
+# label, colour (as report_figures.py), mark; ordered so that neighbouring
+# colours stay easy to tell apart
 ARMS = {
     "single":            ("Single", "2A78D6", "*"),
     "single_compact":    ("Trimming", "1BAF7A", "diamond*"),
@@ -67,7 +54,7 @@ ARMS = {
 }
 MULTI = ("multi_homogeneous", "multi_handoff", "multi_fanout")
 FRAMEWORKS = {"langgraph": "LangGraph", "openai_sdk": "Agents SDK"}
-# padding levels on the sequential blue ramp (dataviz steps 250, 450, 650)
+# padding levels on a sequential blue ramp, light to dark
 LEVEL_COLOUR = {0: "86B6EF", 8000: "2A78D6", 16000: "104281"}
 
 
@@ -131,6 +118,16 @@ def derive(e: dict) -> dict:
     calls = e.get("calls") or []
     lead = [c for c in calls if c.get("role") in LEADER_ROLES]
     tools = [s for s in traj if s.get("role") == "tool"]
+    # the leading agents' calls as (prompt, completion, seconds, new prompt tokens
+    # since the same role's previous call), as thesis_details.py counts them
+    last: dict[str, int] = {}
+    lat = []
+    for c in calls:
+        p = c.get("prompt_tokens") or 0
+        new = p - last.get(c.get("role"), 0)
+        last[c.get("role")] = p
+        if c.get("role") in LEADER_ROLES and c.get("latency_s"):
+            lat.append((p, c.get("completion_tokens") or 0, c["latency_s"], new if new > 0 else p))
     roles: dict[str, list[int]] = collections.defaultdict(lambda: [0, 0, 0])
     for c in calls:
         r = roles[c.get("role") or "?"]
@@ -146,8 +143,7 @@ def derive(e: dict) -> dict:
         "cost": m["cost_usd"], "wall": m["wall_time_s"], "calls": m["n_llm_calls"],
         "peak": max((c["prompt_tokens"] for c in lead), default=0),
         "lead": [c["prompt_tokens"] for c in lead],
-        "lat": [(c["prompt_tokens"], c["completion_tokens"], c["latency_s"])
-                for c in lead if c.get("latency_s")],
+        "lat": lat,
         "reads": sum(1 for s in tools if s.get("name") in PAD_TOOLS),
         "padded": [int(s["pad_chars"]) for s in tools if s.get("pad_chars")],
         "tool_calls": len(tools),
@@ -1078,33 +1074,68 @@ def fig_time(out: Path) -> None:
 
 
 def fig_latency(out: Path) -> None:
+    """Seconds per call against the prompt for the single agent, with the least-
+    squares fit seconds ~ completion + prompt + new prompt tokens (the fit of
+    thesis_details.py, section L) drawn at each bin's median call. Calls at the
+    output cap are left out, as in the fit. stats.txt also gets the fit with the
+    completion held at its overall median: what the prompt alone adds."""
+    import numpy as np
+
     calls = [c for lv in LEVELS for eps in runs("single", lv).values()
-             for e in eps for c in e["lat"]]
+             for e in eps for c in e["lat"] if c[1] < MAX_OUT - 1]
     if not calls:
         return
+    x = np.column_stack([np.ones(len(calls)), [c[1] for c in calls], [c[0] for c in calls],
+                         [c[3] for c in calls]])
+    y = np.array([c[2] for c in calls])
+    beta, *_ = np.linalg.lstsq(x, y, rcond=None)
+    r2 = 1 - ((y - x @ beta) ** 2).sum() / ((y - y.mean()) ** 2).sum()
+    fit = lambda comp, prompt, new: beta @ [1, comp, prompt, new]  # noqa: E731
+    STATS.append(f"latency fit, single agent, {len(calls)} calls below the output cap: "
+                 f"{beta[0]:.2f}s + {1000 * beta[1]:.2f}s per 1000 completion + "
+                 f"{10_000 * beta[2]:.2f}s per 10k prompt + {10_000 * beta[3]:.2f}s per 10k "
+                 f"new prompt tokens, R^2 {r2:.2f}")
     by = collections.defaultdict(list)
-    for p, c, lat in calls:
-        by[min(11, p // 10_000)].append((c, lat))
-    axes = []
-    for i, (ylabel, idx) in enumerate([("seconds per call", 1), ("completion tokens per call", 0)]):
-        pts = []
-        for b in sorted(by):
-            vals = [v[idx] for v in by[b]]
-            if len(vals) < 20:
-                continue
-            p25, p50, p75 = q(vals, 0.25), statistics.median(vals), q(vals, 0.75)
-            pts.append(f"({b * 10 + 5},{p50:.4g}) += (0,{p75 - p50:.4g}) -= (0,{p50 - p25:.4g})")
-        axes.append(f"""\\begin{{axis}}[{HALF}, {panel(i)}, xmin=0, xmax=120, ymin=0,
-  xtick={{0,40,80,120}}, xlabel={{prompt (thousand tokens)}}, ylabel={{{ylabel}}}, {STYLE}]
-\\addplot[color=armsingle, mark=*, mark size=1.8pt, line width=1.1pt, error bars/.cd,
-  y dir=both, y explicit, error bar style={{line width=0.6pt}}] coordinates {{{' '.join(pts)}}};
-\\end{{axis}}""")
+    for c in calls:
+        by[min(11, c[0] // 10_000)].append(c)
+    bins = [b for b in sorted(by) if len(by[b]) >= 20]
+    comp_all = statistics.median(c[1] for c in calls)
+
+    pts = []
+    for b in bins:
+        vals = [c[2] for c in by[b]]
+        p25, p50, p75 = q(vals, 0.25), statistics.median(vals), q(vals, 0.75)
+        pts.append(f"({b * 10 + 5},{p50:.4g}) += (0,{p75 - p50:.4g}) -= (0,{p50 - p25:.4g})")
+
+    # the fit at each bin's median call: its median completion and new prompt
+    # tokens, and the bin's middle prompt
+    model = coords((b * 10 + 5, fit(statistics.median(c[1] for c in by[b]), (b * 10 + 5) * 1000,
+                                    statistics.median(c[3] for c in by[b]))) for b in bins)
+
+    tex = f"""\\begin{{tikzpicture}}
+\\begin{{axis}}[width=6.4cm, height=4.2cm, xmin=0, xmax=120, ymin=0,
+  xtick={{0,20,...,120}}, xlabel={{prompt (thousand tokens)}}, ylabel={{seconds per call}}, {STYLE},
+  legend style={{legend columns=1, at={{(1.04,0.5)}}, anchor=west}}]
+\\addplot[color=armsingle, mark=*, mark size=1.8pt, line width=1.1pt, error bars/.cd, y dir=both,
+  y explicit, error bar style={{line width=0.6pt}}] coordinates {{{' '.join(pts)}}};
+\\addlegendentry{{observed (median, quartiles)}}
+\\addplot[black!70, densely dashed, line width=0.9pt] coordinates {{{model}}};
+\\addlegendentry{{least-squares fit}}
+\\end{{axis}}
+\\end{{tikzpicture}}
+"""
+    held = [fit(comp_all, (b * 10 + 5) * 1000, statistics.median(c[3] for c in by[b])) for b in bins]
+    STATS.append(f"latency fit with the completion held at its median ({comp_all:.0f} tokens): "
+                 f"{held[0]:.1f}s in the lowest prompt bin, {max(held):.1f}s in the highest; "
+                 f"observed medians {statistics.median(c[2] for c in by[bins[0]]):.1f}s and "
+                 f"{max(statistics.median(c[2] for c in by[b]) for b in bins):.1f}s")
     save(out, "latency_context", "Cost and time",
-         "Per-call latency and output length against the size of the prompt, every "
-         "single-agent call at every padding level (median and interquartile range per "
-         "10k-token bin with at least 20 calls). Calls with long prompts take longer "
-         "and also write more, thinking included, so the two effects are not separated "
-         "here.", picture(axes))
+         "Per-call latency against the size of the prompt, every single-agent call at every "
+         "padding level below the output cap (median and interquartile range per 10k-token "
+         f"bin). Dashed: the least-squares fit on {len(calls):,} calls "
+         f"({1000 * beta[1]:.1f}\\,s per 1000 completion tokens, {10_000 * beta[2]:.2f}\\,s per "
+         f"10k prompt tokens, {10_000 * beta[3]:.2f}\\,s per 10k new prompt tokens; "
+         f"$R^2={r2:.2f}$), evaluated at each bin's median call.", tex)
 
 
 # --- figures: failures ----------------------------------------------------------
@@ -1152,20 +1183,19 @@ def fig_failures(out: Path) -> None:
                      "share of all episodes.")
 
 
-def fig_termination(out: Path) -> None:
-    cs = cells()
-    if not cs:
-        return
-    many = len({a for a, _, _ in cs}) > 1
-    rows = [(f"{ARMS[a][0]}, {LEVEL_SHORT[lv]}" if many else lname(lv), pooled(rs))
-            for a, lv, rs in cs]
+def termination_bars(rows: list[tuple[str, list[dict]] | None]) -> str:
+    """One stacked bar per row of how its episodes ended; None leaves a gap."""
     styles = {"user_stop": "fill=black!68", "terminal_tool": "fill=black!30",
               "context_overflow": "pattern=north east lines, pattern color=black!70",
               "other": "fill=black!8"}
-    paths = []
+    paths, ticks = [], []
     n = len(rows)
-    for r, (_, eps) in enumerate(rows):
+    for r, row in enumerate(rows):
+        if row is None:
+            continue
+        label, eps = row
         y = n - 1 - r
+        ticks.append((y + 0.5, label))
         c = collections.Counter(e["term"] if e["term"] in TERM_LABEL else "other" for e in eps)
         x = 0.0
         for key in styles:
@@ -1178,13 +1208,14 @@ def fig_termination(out: Path) -> None:
                     paths.append(f"\\node[font=\\scriptsize, text={ink}{bg}] at "
                                  f"(axis cs:{x + w / 2:.2f},{y + 0.5}) {{{w:.0f}}};")
             x += w
-    yt = ",".join(str(n - 1 - r + 0.5) for r in range(n))
+    ticks.reverse()
     legend = "\n".join(f"\\addlegendimage{{area legend, {styles[key]}, draw=black!40}}"
                        f"\\addlegendentry{{{TERM_LABEL.get(key, 'turn or time limit, error')}}}"
                        for key in styles)
-    tex = f"""\\begin{{tikzpicture}}
+    return f"""\\begin{{tikzpicture}}
 \\begin{{axis}}[width=10cm, height={0.45 * n + 0.2:.2f}cm, scale only axis, xmin=0, xmax=100,
-  ymin=0, ymax={n}, ytick={{{yt}}}, yticklabels={{{tl(lab for lab, _ in rows)}}},
+  ymin=0, ymax={n}, ytick={{{','.join(f'{y:g}' for y, _ in ticks)}}},
+  yticklabels={{{tl(lab for _, lab in ticks)}}},
   axis y line*=left, y axis line style={{draw=none}}, ytick style={{draw=none}},
   axis x line*=bottom, xlabel={{episodes (\\%)}}, tick label style={{font=\\footnotesize}},
   label style={{font=\\footnotesize}}, y tick label style={{font=\\scriptsize}},
@@ -1195,13 +1226,31 @@ def fig_termination(out: Path) -> None:
 \\end{{axis}}
 \\end{{tikzpicture}}
 """
-    save(out, "termination", "Failures",
-         "How episodes ended: the simulated customer ended the conversation, the agent "
-         "transferred to a human (a terminal tool in \\taubench), the next prompt would "
-         "not fit the window, or a turn limit, time limit or error stopped it.", tex)
 
 
-# --- figures: architectures (fill in as the plan runs) --------------------------
+def fig_termination(out: Path) -> None:
+    how = ("the simulated customer ended the conversation, the agent transferred to a "
+           "human (a terminal tool in \\taubench), the next prompt would not fit the "
+           "window, or a turn limit, time limit or error stopped it")
+    # by arm and domain without padding, the comparison the results section draws
+    by_domain = [[(f"{ARMS[a][0]}, {dom}", pooled(rs)) for a, _, rs in cells(levels=(0,), domain=dom)]
+                 for dom in N_TASKS]
+    if all(by_domain):
+        save(out, "termination", "Failures",
+             f"How episodes ended without padding, by arm and domain (LangGraph): {how}.",
+             termination_bars(by_domain[0] + [None] + by_domain[1]))
+    # every LangGraph retail cell: how padding changes the endings
+    cs = cells()
+    if not cs:
+        return
+    many = len({a for a, _, _ in cs}) > 1
+    save(out, "termination_load", "Failures",
+         f"How episodes ended in every retail LangGraph cell: {how}.",
+         termination_bars([(f"{ARMS[a][0]}, {LEVEL_SHORT[lv]}" if many else lname(lv), pooled(rs))
+                           for a, lv, rs in cs]))
+
+
+# --- figures: architectures -----------------------------------------------------
 
 def frontier(out: Path, name: str, xlabel: str, xfn, caption: str) -> None:
     """One panel per padding level: padding is a condition, not a design choice,
@@ -1225,8 +1274,11 @@ def frontier(out: Path, name: str, xlabel: str, xfn, caption: str) -> None:
                 best = r
         plots = [f"\\addplot[const plot, densely dashed, black!40, forget plot] "
                  f"coordinates {{{coords(front)}}};"]
+        # an arm off the frontier (another arm at this level is cheaper and at
+        # least as good) is drawn hollow
         plots += [f"\\addplot[only marks, color={col(a)}, mark={ARMS[a][2]}, mark size=2.4pt, "
-                  f"forget plot, error bars/.cd, y dir=both, y explicit, error bar style="
+                  + ("" if (x, r) in front else "mark options={fill=white}, ")
+                  + f"forget plot, error bars/.cd, y dir=both, y explicit, error bar style="
                   f"{{line width=0.6pt}}] coordinates {{({x:.4g},{r:.2f}) += (0,{hi - r:.2f}) "
                   f"-= (0,{r - lo:.2f})}};" for x, r, lo, hi, a in pts]
         if i == len(levels) // 2:              # one legend, centred over the panels
@@ -1255,7 +1307,8 @@ def fig_frontiers(out: Path) -> None:
              "The cost-quality plane at each padding level (retail, LangGraph): every arm "
              "by success and mean tokens per episode, with 95\\% task-bootstrap intervals. "
              "The dashed staircase joins the arms that no other arm at the same level "
-             "beats on both axes; padding is a condition, not a choice, so each level has "
+             "beats on both axes, and the arms off it are hollow; padding is a condition, "
+             "not a choice, so each level has "
              "its own frontier, and the x scales differ. At 16\\,000 the single and handoff "
              "agents use fewer tokens only because their overflowed episodes stop early. "
              "Tokens are the price-free unit of cost; at the placeholder price, dollars "
@@ -1263,8 +1316,9 @@ def fig_frontiers(out: Path) -> None:
     frontier(out, "frontier_time", "seconds per episode",
              lambda e: e["wall"],
              "Success against mean wall-clock time per episode at each padding level, the "
-             "latency view of the frontier (retail, LangGraph). Episodes run eight at a "
-             "time against one server, so the times include queueing.")
+             "latency view of the frontier (retail, LangGraph); arms off the frontier are "
+             "hollow. Episodes run eight at a time against one server, so the times include "
+             "queueing.")
 
 
 def did_cell(a: str, lv: int) -> tuple[float, float, float, int] | None:
@@ -1286,72 +1340,111 @@ def did_cell(a: str, lv: int) -> tuple[float, float, float, int] | None:
 
 
 def fig_did(out: Path) -> None:
+    """The registered difference in differences (S2, S5), from no padding to
+    8 000, where the single agent barely overflows. The 16 000 values are
+    computed for stats.txt but not drawn: there the single agent's loss is its
+    overflow, so they measure capacity, not degradation."""
     rows = [(a, lv, *d) for a in ARMS if a != "single" for lv in (8000, 16000)
             if (d := did_cell(a, lv))]
     for a, lv, d, lo, hi, n in rows:
         STATS.append(f"DiD {a} vs single, 0->{lv}: {d:+.1f} pts [{lo:+.1f}, {hi:+.1f}] over {n} trial(s)")
+    rows = [r for r in rows if r[1] == 8000]
     if not rows:
         return
-    plots = []
-    for a in dict.fromkeys(r[0] for r in rows):
-        pts = [f"({(0 if lv == 8000 else 1) + (list(ARMS).index(a) - 2.5) * 0.12:.3f},{d:.2f}) "
-               f"+= (0,{hi - d:.2f}) -= (0,{d - lo:.2f})" for b, lv, d, lo, hi, _ in rows if b == a]
-        plots.append(f"\\addplot[only marks, color={col(a)}, mark={ARMS[a][2]}, mark size=2.4pt,\n"
-                     f"  error bars/.cd, y dir=both, y explicit] coordinates {{{' '.join(pts)}}};\n"
-                     f"\\addlegendentry{{{ARMS[a][0]}}}")
+    n = len(rows)
+    xmin = 5 * math.floor((min(r[3] for r in rows) - 1) / 5)
+    xmax = 5 * math.ceil((max(r[4] for r in rows) + 1) / 5)
+    plots = [f"\\addplot[only marks, color={col(a)}, mark={ARMS[a][2]}, mark size=2.4pt, "
+             f"error bars/.cd, x dir=both, x explicit, error bar style={{line width=0.7pt}}] "
+             f"coordinates {{({d:.2f},{n - 1 - i}) += ({hi - d:.2f},0) -= ({d - lo:.2f},0)}};"
+             for i, (a, _, d, lo, hi, _) in enumerate(rows)]
     tex = f"""\\begin{{tikzpicture}}
-\\begin{{axis}}[{HALF}, xmin=-0.5, xmax=1.5, xtick={{0,1}},
-  xticklabels={{{{0 $\\rightarrow$ 8k}},{{0 $\\rightarrow$ 16k}}}},
-  ylabel={{difference in differences (points)}}, {STYLE}, legend style={{legend columns=2}}]
-\\draw[black!50] (axis cs:-0.5,0) -- (axis cs:1.5,0);
+\\begin{{axis}}[width=5.6cm, height={0.55 * n:.2f}cm, scale only axis, xmin={xmin}, xmax={xmax},
+  ymin=-0.6, ymax={n - 0.4}, ytick={{0,...,{n - 1}}},
+  yticklabels={{{tl(ARMS[r[0]][0] for r in reversed(rows))}}},
+  xlabel={{difference in differences, 0 to 8\\,000 (points)}},
+  {STYLE.replace('ymajorgrids', 'xmajorgrids')}, ytick style={{draw=none}}]
+\\draw[black!55] (axis cs:0,-0.6) -- (axis cs:0,{n - 0.4});
 {chr(10).join(plots)}
 \\end{{axis}}
 \\end{{tikzpicture}}
 """
     save(out, "did", "Architectures",
-         "Difference in differences against the single agent: how much less (or more) "
-         "an arm loses than the single agent when padding is added, in percentage "
-         "points, with 95\\% paired task-bootstrap intervals. Positive means the arm "
-         "holds up better under load. At 8\\,000, where the single agent barely "
-         "overflows, the supervisor's value is S2 and the trimming agent's S5; at "
-         "16\\,000 the single agent's loss is its overflow, so a positive value there "
-         "is a capacity effect.", tex)
+         "Difference in differences against the single agent from no padding to 8\\,000: "
+         "how much less (or more) an arm loses than the single agent when padding is "
+         "added, in percentage points, with 95\\% paired task-bootstrap intervals. "
+         "Positive means the arm holds up better under load; the supervisor's value is S2 "
+         "and the trimming agent's S5. At 16\\,000 the single agent's loss is its overflow, "
+         "so the values there (in stats.txt) are a capacity effect and are not drawn.", tex)
+
+
+WORKER_ARMS = ("multi_homogeneous", "multi_fanout")
+ROLE_ORDER = ("supervisor", "lookup", "transaction")
 
 
 def fig_roles(out: Path) -> None:
+    """The worker arms' largest prompt per role and episode: a bar to the median,
+    a ring at the 90th percentile and a tick at the maximum, with the input
+    budget once it is in reach. Worker instances of one role are pooled."""
     for lv in LEVELS:
         rows = []
-        for a in ARMS:
+        for a in WORKER_ARMS:
             rs = runs(a, lv)
             if not rs:
                 continue
             per: dict[str, list[int]] = collections.defaultdict(list)
             for e in pooled(rs):
                 for role, (_, _, peak) in e["roles"].items():
-                    per[role].append(peak)
-            for role in sorted(per, key=lambda r: (r not in LEADER_ROLES, r)):
-                rows.append((f"{ARMS[a][0]}: {role}", statistics.median(per[role]) / 1000, a))
-        if not any(a in MULTI for *_, a in rows):
+                    per[role].append(peak / 1000)
+            for role in sorted(per, key=lambda r: (ROLE_ORDER.index(r) if r in ROLE_ORDER else 9, r)):
+                v = per[role]
+                rows.append((f"{ARMS[a][0]}: {role}", statistics.median(v), q(v, 0.9), max(v), a))
+        if not rows:
             continue
-        rows.reverse()
-        ys = ",".join(str(i) for i in range(len(rows)))
-        plots = "\n".join(rect(0, v, i - 0.32, i + 0.32, f"fill={col(a)}, draw=none")
-                          + f"\n\\node[font=\\scriptsize, anchor=west] at (axis cs:{v:.2f},{i}) {{{v:.0f}k}};"
-                          for i, (_, v, a) in enumerate(rows))
+        rows.reverse()                  # pgfplots puts the first y at the bottom
+        budget = BUDGET / 1000
+        show_budget = max(r[3] for r in rows) > 0.5 * budget
+        xmax = 10 * math.ceil((budget if show_budget else max(r[3] for r in rows)) * 1.06 / 10)
+        plots = []
+        for i, (_, med, p90, mx, a) in enumerate(rows):
+            plots.append(rect(0, med, i - 0.3, i + 0.3, f"fill={col(a)}, draw=none"))
+            plots.append(f"\\draw[black!45] (axis cs:{med:.2f},{i}) -- (axis cs:{mx:.2f},{i});")
+            plots.append(f"\\addplot[only marks, mark=o, mark size=1.9pt, black!75, forget plot] "
+                         f"coordinates {{({p90:.2f},{i})}};")
+            plots.append(f"\\addplot[only marks, mark=|, mark size=3pt, black!75, thick, forget plot] "
+                         f"coordinates {{({mx:.2f},{i})}};")
+            # the three values in a column to the right of the plot
+            plots.append(f"\\node[font=\\scriptsize, anchor=west, text=black!75] at "
+                         f"(axis cs:{xmax},{i}) {{\\;{med:.0f} / {p90:.0f} / {mx:.0f}k}};")
+        legend = ["\\addlegendimage{area legend, fill=black!35, draw=none}\\addlegendentry{median}",
+                  "\\addlegendimage{only marks, mark=o, mark size=1.9pt, black!75}"
+                  "\\addlegendentry{90th percentile}",
+                  "\\addlegendimage{only marks, mark=|, mark size=3pt, black!75, thick}"
+                  "\\addlegendentry{maximum}"]
+        if show_budget:
+            plots.append(f"\\draw[densely dashed, black!60] (axis cs:{budget:.2f},-0.6) -- "
+                         f"(axis cs:{budget:.2f},{len(rows) - 0.4});")
+            legend.append("\\addlegendimage{densely dashed, black!60}\\addlegendentry{input budget}")
         tex = f"""\\begin{{tikzpicture}}
 \\begin{{axis}}[width=8cm, height={0.42 * len(rows) + 0.3:.2f}cm, scale only axis, xmin=0,
-  xmax={max(v for _, v, _ in rows) * 1.18:.4g}, ymin=-0.6, ymax={len(rows) - 0.4},
-  ytick={{{ys}}}, yticklabels={{{tl(lab for lab, _, _ in rows)}}},
-  xlabel={{median largest prompt (thousand tokens)}},
-  {STYLE.replace('ymajorgrids', 'xmajorgrids')}, y tick label style={{font=\\scriptsize}}]
-{plots}
+  xmax={xmax}, ymin=-0.6, ymax={len(rows) - 0.4}, clip=false,
+  ytick={{{','.join(str(i) for i in range(len(rows)))}}},
+  yticklabels={{{tl(r[0] for r in rows)}}},
+  xlabel={{largest prompt per episode (thousand tokens)}},
+  {STYLE.replace('ymajorgrids', 'xmajorgrids')}, y tick label style={{font=\\scriptsize}},
+  ytick style={{draw=none}}]
+{chr(10).join(legend)}
+{chr(10).join(plots)}
 \\end{{axis}}
 \\end{{tikzpicture}}
 """
         save(out, f"role_peak_{lv}", "Architectures",
-             f"Median of each agent's largest prompt per episode at "
-             f"{LEVEL_SHORT[lv] if lv else 'no'} padding: where in each architecture the "
-             "context accumulates. Worker instances of one role are pooled.", tex)
+             f"Each role's largest prompt per episode in the two worker arms at "
+             f"{LEVEL_SHORT[lv] if lv else 'no'} padding (retail, LangGraph): median (bar), "
+             "90th percentile (ring) and maximum (tick), also printed as median / p90 / max. "
+             "Worker instances of one role are pooled"
+             + (f"; the dashed line is the input budget ({BUDGET:,} tokens)." if show_budget else "."),
+             tex)
 
 
 def fig_framework_domain(out: Path) -> None:
@@ -1507,11 +1600,13 @@ def tables(out: Path) -> None:
                     f"{statistics.fmean(e['cost'] for e in eps):.3f} & "
                     f"{statistics.fmean(e['wall'] for e in eps):.0f} \\\\")
     if lines:
+        # a two-line header, so the headings do not set the column widths
         (out / "tab_cells.tex").write_text(
             "% generated by scripts/tools/thesis_figures.py\n"
             "\\begin{tabular}{@{}lllrr r r r r r r@{}}\n\\toprule\n"
-            "Arm & Framework & Domain & Pad & $n$ & Success \\% [95\\% CI] & "
-            "pass\\textsuperscript{3} & Overfl.\\ \\% & Tok./ep.\\ (k) & \\$/ep. & s/ep. \\\\\n"
+            " & & & & & Success \\% & & Overfl. & Tok./ep. & & \\\\\n"
+            "Arm & Framework & Domain & Pad & $n$ & [95\\% CI] & "
+            "pass\\textsuperscript{3} & \\% & (k) & \\$/ep. & s/ep. \\\\\n"
             "\\midrule\n" + "\n".join(lines) + "\n\\bottomrule\n\\end{tabular}\n")
         FIGS.append(("tab_cells", "Tables",
                      "Every finished cell: trials ($n$), success pooled over them as per-task "

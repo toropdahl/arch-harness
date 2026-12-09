@@ -1,25 +1,10 @@
-"""Assert the terminal-tool fix held in a real run.
+"""Check that a run scored every escalated episode once, at the terminal tool.
 
-Background: tau-bench's `transfer_to_human_agents` is terminal -- `env.step`
-scores the episode and is done. `calculate_reward()` replays the gold actions
-into `env.data` and never restores the agent's state, so a second scoring at
-###STOP### compared gold against gold and `r_actions` was automatically true.
-178 episodes across 20 runs were affected.
+    python scripts/tools/check_terminal_fix.py results/<run>/episodes.jsonl
 
-The adapter now stops the session the moment `resp.done` comes back. This
-script checks that it actually did, in the episodes of a finished run:
-
-  1  every episode whose trajectory holds an `env_terminal` entry is marked
-     terminated_by="terminal_tool"
-  2  its final reward equals the reward the env returned at that tool
-     (i.e. the episode was scored once, not twice)
-  3  nothing happens in the trajectory after the terminal tool
-  4  exactly one `env_terminal` entry per episode
-
-If no episode fired a terminal tool the run did not exercise the path and the
-result is INCONCLUSIVE, not a pass.
-
-Run:  python scripts/tools/check_terminal_fix.py results/fixcheck/episodes.jsonl
+Every episode ended by transfer_to_human_agents must be marked terminal_tool,
+keep the reward of that moment, and have nothing after it. A run without any
+terminal tool is inconclusive, not a pass.
 """
 
 import json

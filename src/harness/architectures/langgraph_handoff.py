@@ -1,31 +1,15 @@
-"""Multi-agent by handoff ("swarm"), LangGraph.
+"""Multi-agent by handoff ("swarm"), LangGraph: the multi_handoff arm.
 
-    multi_handoff   two peer agents take turns owning the customer conversation
+Two peer agents take turns owning the customer conversation. The triage agent
+authenticates the customer and does the discovery reads, then calls
+transfer_to_action_agent with a note; the action agent verifies and makes the
+change. Either agent can hand back.
 
-Every other multi arm is a supervisor calling workers as tools and relaying
-their reports. Here nothing is relayed: control moves. The triage agent
-authenticates the customer and does the discovery reads; when a change is
-needed it calls transfer_to_action_agent with a note, and the action agent
-talks to the customer from then on, verifying and making the change. Either agent can
-hand back. Roles and tools are in roles.py (TRIAGE, ACTION).
-
-The context rule is what makes this a test of load spreading. An agent that
-receives the conversation gets:
-
-    the customer-visible transcript (customer messages and the team's replies)
-    + the sender's handoff note
-
-and never another agent's tool calls or tool output -- not even its own from
-an earlier turn holding the conversation. The padded reads therefore stay in
-the context of the agent that made them and are dropped at the handoff. This
-is the OpenAI Agents SDK's handoff with its remove_all_tools input filter;
-without the filter a handoff agent inherits the whole history and carries
-exactly the single agent's load. The one addition is the note: the SDK's
-filter also drops the handoff call itself, so its arguments would never reach
-the next agent. Recipe and deviations: notes/2026-11-04-handoff-arm.md.
-
-Within one turn holding the conversation an agent keeps its own tool history,
-exactly as the single agent does.
+The receiving agent sees the customer-visible transcript plus the sender's note,
+never another agent's tool calls or output, so padded reads are dropped at the
+handoff. This is the Agents SDK's handoff with its remove_all_tools filter, plus
+the note. Within one turn an agent keeps its own tool history, as the single
+agent does.
 """
 
 from __future__ import annotations
@@ -118,6 +102,8 @@ def _stop_after_handoff(tools: list[StructuredTool],
 def _make_agent(role: str, session: TauSession, cfg: RunConfig,
                 groups: dict[str, list[dict]], handoff: Handoff,
                 meters: dict[str, ServingMeter]):
+    """One handoff agent: its domain tools, refused once a handoff is pending,
+    plus its handoff tool."""
     tools = _stop_after_handoff(
         _make_tools(session, tools_for_handoff_role(groups, role)), handoff)
     # the per-turn budget (the single agent's) is set per invoke in _solve,
@@ -141,6 +127,8 @@ def _steps_used(messages: list, start: int) -> int:
 @register("langgraph", "multi_handoff")
 def solve(session: TauSession, cfg: RunConfig,
           meters: dict[str, ServingMeter]) -> None:
+    """The handoff loop: the agent holding the conversation runs until it
+    replies to the customer or hands off."""
     groups = partition_tools(session.tools_info)
     handoff = Handoff()
     agents = {role: _make_agent(role, session, cfg, groups, handoff, meters)
@@ -151,13 +139,9 @@ def solve(session: TauSession, cfg: RunConfig,
     transcript: list = [HumanMessage(content=session.initial_observation)]
     messages: list = list(transcript)
     active = TRIAGE
-    # The per-turn budget is one agent's for one customer turn, however many
-    # invokes the turn takes: a refused handoff ends the invoke
-    # (return_direct) and the same agent is invoked again on the same
-    # messages, so what it has spent since the turn began comes off the
-    # limit. Until 7 Nov 2026 every re-invoke started with a full budget, and
-    # an agent that called its handoff tool again after each refusal was
-    # bounded by the episode clock alone.
+    # The per-turn budget covers one agent for one customer turn, however many
+    # invokes that takes: a refused handoff ends the invoke (return_direct) and
+    # the same agent is invoked again, so what it has spent comes off the limit.
     limit = langgraph_recursion_limit(cfg.max_turns)
     turn_start = len(messages)   # where the active agent's current turn began
     # As in the other solvers, a GraphRecursionError is not caught: the agent
@@ -169,6 +153,9 @@ def solve(session: TauSession, cfg: RunConfig,
                     max(0, limit - _steps_used(messages, turn_start))})
         messages = state["messages"]
         if handoff.pending is not None:
+            # The context rule: the receiving agent starts from the
+            # customer-visible transcript plus the note, without the sender's
+            # tool calls and tool output.
             source, active, note = handoff.pending
             handoff.pending = None
             handoff.used_this_turn = True

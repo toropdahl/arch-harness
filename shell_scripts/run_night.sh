@@ -1,49 +1,32 @@
 #!/usr/bin/env bash
-# Run a plan file on the GPU box: start the vLLM container, run each step of
-# the plan as one scripts/sweep.py call (always with --resume), and stop the
-# container when the script exits for any reason.
+# Run a plan file on the GPU machine: start the vLLM container, run each step as
+# one scripts/sweep.py call (always with --resume), and stop the container when
+# the script exits for any reason.
 #
 #   bash shell_scripts/run_night.sh shell_scripts/plans/thesis.txt --until=09:00
 #   bash shell_scripts/run_night.sh <plan> --for=90 --step-max=240
 #
-# A plan file has one step per line: a short name, '|', then the arguments
-# for scripts/sweep.py, config first. Blank lines and lines starting with #
-# are ignored:
+# A plan has one step per line: a short name, '|', then the scripts/sweep.py
+# arguments, config first (blank lines and lines starting with # are ignored):
 #
 #   t1 single|configs/thesis_retail.yaml --arms single --pad-tokens 0 --name-prefix thesis_t1_
 #
 # Options:
-#   --until=HH:MM   stop at that time; any `date -d` string works, e.g.
-#                   --until="2026-11-16 09:00" (default 09:50). The running
-#                   sweep gets SIGINT and loses only the episodes in flight.
-#   --for=MIN       stop after MIN minutes instead.
-#   --step-max=MIN  stop a single step after MIN minutes and go on to the
-#                   next: a backstop against an episode that hangs.
+#   --until=TIME    stop at that time (anything `date -d` reads; default 09:50);
+#                   the running sweep loses only the episodes in flight
+#   --for=MIN       stop after MIN minutes instead
+#   --step-max=MIN  stop a single step after MIN minutes and go on to the next
 #
-# Rerunning the same command resumes: every step skips the episodes it
-# already has, so only what a deadline or a step cap cut off runs again.
-# Exit status: 0 when every step of the plan is complete, 3 when it stopped
-# early (deadline or step cap; rerun to continue), 75 when vLLM or the
-# simulator stayed down, anything else when a step failed.
+# Rerunning the same command resumes. Exit status: 0 when the plan is complete, 3
+# when it stopped early (rerun to continue), 75 when vLLM or the simulator stayed
+# down, anything else when a step failed. Before starting vLLM it waits until
+# every GPU has NEED_MIB free (default 31000), and it restarts the container up to
+# MAX_RESTARTS times (default 2) when the endpoint goes down.
 #
-# Unattended safety:
-#   - Before starting vLLM it waits until every GPU of the container has
-#     NEED_MIB free (default 31000; vLLM takes 0.75 of a 40 GB card), polling
-#     every 5 min until the deadline, so a GPU someone else holds delays the
-#     night instead of crashing it.
-#   - A run that stops because the endpoint is down (exit 75, runner.py:
-#     infrastructure failures are never scored) makes it restart the
-#     container and resume the step, up to MAX_RESTARTS (default 2) times.
-#
-# Environment: VLLM_CONTAINER (default vllm-35b-thesis, made by
-# shell_scripts/make_thesis_container.sh), MODEL (default qwen3.5-35b-a3b),
-# KEEP_VLLM=1 to leave the container running, PYTHON (default the repo's
-# .venv/bin/python, so no venv needs activating). A step whose config has no
-# user_base_url uses the gpt-4o user simulator and needs OPENAI_API_KEY (read
-# from .env).
-#
-# Run it inside tmux (tmux new -s night; detach with Ctrl-b d). Do not
-# git pull while it runs: bash reads the script as it goes.
+# Environment: VLLM_CONTAINER (default vllm-35b-thesis), MODEL (default
+# qwen3.5-35b-a3b), KEEP_VLLM=1 to leave the container running, PYTHON (default
+# the repository's .venv/bin/python). Run it inside tmux, and do not git pull
+# while it runs: bash reads the script as it goes.
 set -euo pipefail
 # The whole script is one function, read in full before it runs, so a git
 # pull that changes this file cannot affect a copy that is running.
@@ -62,11 +45,11 @@ for a in "$@"; do
     --until=*) UNTIL="${a#--until=}" ;;
     --for=*) FOR="${a#--for=}" ;;
     --step-max=*) STEP_MAX="${a#--step-max=}" ;;
-    -*) sed -n '2,46p' "$0"; exit 2 ;;
+    -*) sed -n '2,/^[^#]/{/^#/p;}' "$0"; exit 2 ;;
     *) PLAN_FILE="$a" ;;
   esac
 done
-[ -n "$PLAN_FILE" ] || { sed -n '2,46p' "$0"; exit 2; }
+[ -n "$PLAN_FILE" ] || { sed -n '2,/^[^#]/{/^#/p;}' "$0"; exit 2; }
 [ -f "$PLAN_FILE" ] || { echo "no such plan file: $PLAN_FILE"; exit 2; }
 PLAN_FILE="$(cd "$(dirname "$PLAN_FILE")" && pwd)/$(basename "$PLAN_FILE")"
 for v in "$FOR" "$STEP_MAX"; do

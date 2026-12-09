@@ -1,16 +1,13 @@
 #!/usr/bin/env bash
-# Find the concurrency that maximises throughput on this GPU.
+# Find the concurrency that gives the most episodes per minute on this GPU.
 #
 #   ./shell_scripts/probe_concurrency.sh configs/vllm_dev.yaml 1 4 8
 #   TASKS=8 ./shell_scripts/probe_concurrency.sh configs/vllm_dev.yaml 1 4 8 12
 #
-# Measures EPISODES PER MINUTE, not seconds per episode. With vLLM's continuous
-# batching, per-episode latency rises as concurrency rises while total
-# throughput still improves -- so per-episode time is the wrong signal. Pick the
-# highest concurrency that still improves throughput, then stop: past
-# saturation you pay latency for nothing.
-#
-# Runs on the dev split so no test tasks are spent on tuning.
+# Measures throughput, not seconds per episode: with continuous batching each
+# episode gets slower as concurrency rises while total throughput still improves.
+# Pick the highest concurrency that still improves throughput. Runs on the dev
+# split, so no test tasks are spent on tuning.
 set -uo pipefail
 
 CONFIG="${1:-}"; shift || true

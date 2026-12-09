@@ -1,59 +1,33 @@
-"""Budgets and caps. Every number here is a stated experiment parameter.
+"""Budgets and caps, each a stated experiment parameter.
 
-Three separate ceilings, which is one more than is obvious:
-
-    MAX_WORKER_STEPS   tool calls inside ONE delegation
-    MAX_DELEGATIONS    delegations in ONE episode
+    MAX_WORKER_STEPS   tool calls inside one delegation
+    MAX_DELEGATIONS    delegations in one episode
     agent_call_budget  model calls one agent may make in one customer turn
 
-The middle one was missing, and its absence was not bounded by the other two:
-a delegation costs the supervisor a single model call while spending up to
-MAX_WORKER_STEPS inside a worker, so a 70-call supervisor budget permitted
-~1120 LLM calls per customer turn. Observed worst case before the cap: 73
-delegations, 1204 LLM calls, 4.59M prompt tokens, $0.39, 23 minutes -- for an
-episode that failed. No successful episode in any arm has ever used more than
-17 delegations (95th percentile of successes: 14).
+The delegation cap is needed because the other two do not bound it: a delegation
+costs the supervisor one model call but up to MAX_WORKER_STEPS inside a worker.
 """
 
 from __future__ import annotations
 
-# Tool-call budget for one delegation. Set from the observed distribution: the
-# median SUCCESSFUL delegation uses 1 tool call and the 90th percentile uses
-# 10, while 23.4% of all delegations ran to the old ceiling of 15 -- those are
-# thrashing, not working. 10 covers 93.6% of successful delegations and cuts
-# the per-episode ceiling from 320 worker calls to 220.
-#
-# A task needing more reads than this is not blocked: the supervisor can split
-# it across delegations, which the coordination protocol already asks for.
+# Tool calls per delegation. Most successful delegations need one and 94% need
+# at most 10; delegations that ran to a higher cap were looping, not working. A
+# task that needs more reads can be split across delegations.
 MAX_WORKER_STEPS = 10
 
-# Delegations per episode. Set from the observed distribution: the most any
-# successful episode has used is 17, so 20 never blocks a path that works,
-# while cutting the pathological tail by ~4x.
+# Delegations per episode. No successful episode used more than 17, so 20 never
+# blocks a working path but stops runaways.
 MAX_DELEGATIONS = 20
 
 
-# Fan-out lookup (multi_fanout). The base multi arm moves the read load off the
-# leader but not off the lookup worker: one delegation reads a user and all
-# their orders, so at 8000 padding tokens the lookup worker peaked at a median
-# 61k prompt tokens against the single agent's 66k (qwen l2, 2026-10-28). The
-# load was relocated, not spread. Fan-out sends one entity per worker:
-#
-#   FANOUT_MAX_TASKS        sub-tasks in one call_lookup_agents call
-#   FANOUT_WORKER_STEPS     tool calls one sub-task may make, counted per
-#                           call (ToolCallBudget), so parallel calls in one
-#                           turn cannot exceed it. 2 covers the longest
-#                           single-entity lookup (find_user_id +
-#                           get_user_details, or list_all_product_types +
-#                           get_product_details). Lowered from 4 after the
-#                           smoke run: a padded read costs ~14k real tokens at
-#                           pad 8000 (not 8k), so 4 reads reached 61k, and at
-#                           pad 16000 would approach the 131k window.
-#   FANOUT_DELEGATION_FACTOR  each sub-task is logged as a delegation, and one
-#                           fat lookup becomes several thin ones, so the
-#                           per-episode cap is scaled. The spend ceiling in
-#                           worker steps stays below the base arm's:
-#                           40 x 2 = 80 < 20 x 10 = 200.
+# Fan-out (multi_fanout) gives every looked-up entity its own worker, because a
+# single lookup worker otherwise carries almost the single agent's padded load.
+#   FANOUT_MAX_TASKS          sub-tasks in one call_lookup_agents call
+#   FANOUT_WORKER_STEPS       tool calls per sub-task: enough for the longest
+#                             one-entity lookup (find_user_id + get_user_details,
+#                             or list_all_product_types + get_product_details)
+#   FANOUT_DELEGATION_FACTOR  every sub-task counts as a delegation, so the
+#                             per-episode cap is scaled by this factor
 FANOUT_MAX_TASKS = 6
 FANOUT_WORKER_STEPS = 2
 FANOUT_DELEGATION_FACTOR = 2

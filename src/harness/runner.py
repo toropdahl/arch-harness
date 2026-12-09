@@ -1,24 +1,13 @@
-"""Experiment runner.
+"""Experiment runner: num_trials trials of every task in the config, writing
 
-Executes num_trials trials of every task index in the config, one episode
-at a time, and writes:
-
-    results/<run_name>/config.yaml      exact config snapshot
+    results/<run_name>/config.yaml      the resolved configuration
     results/<run_name>/episodes.jsonl   one line per episode
     results/<run_name>/summary.json     aggregates
 
-Episodes are independent; a crash in one is recorded as reward 0 with
-terminated_by=agent_error and the run continues.
-
-Except when the crash is the infrastructure's, not the agent's (is_infra_
-failure): vLLM or the user simulator unreachable, timing out, failing with a
-server error, rate-limiting, or refusing the key. Such an episode says
-nothing about the architecture, so it goes to episodes_infra.jsonl instead of
-episodes.jsonl: no analysis reads it, and --resume runs the task again. After
-INFRA_ABORT_AFTER of them in a row the run stops (exit code
-INFRA_EXIT_CODE), because the endpoint is down and every further episode
-would fail the same way; shell_scripts/run_night.sh then restarts vLLM and
-resumes.
+An agent crash is recorded as reward 0 (terminated_by=agent_error). An
+infrastructure failure (model server or simulator unreachable, timing out or
+failing) goes to episodes_infra.jsonl instead, is never scored, and is rerun by
+--resume; after INFRA_ABORT_AFTER in a row the run stops with INFRA_EXIT_CODE.
 """
 
 from __future__ import annotations
@@ -73,6 +62,8 @@ def is_infra_failure(record: dict) -> bool:
 
 
 def run(cfg: RunConfig) -> Path:
+    """Play every (trial, task) of the config and write the results folder;
+    returns its path."""
     out = Path(cfg.results_dir) / cfg.run_name
     out.mkdir(parents=True, exist_ok=True)
     # episodes.jsonl is append-mode, so two executions of the same config land
@@ -81,8 +72,8 @@ def run(cfg: RunConfig) -> Path:
     run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     snapshot = dataclasses.asdict(cfg)
     snapshot["_run_id"] = run_id
-    # the code this execution ran: the plan's later steps may run newer code
-    # than its earlier ones (e.g. a handoff change pulled mid-schedule)
+    # the harness commit this execution ran (a long plan can pick up newer code
+    # between its steps)
     snapshot["_git_commit"] = _git_commit()
     (out / "config.yaml").write_text(yaml.safe_dump(snapshot, sort_keys=False))
     # before any env is constructed: tau-bench's simulator makes its first
@@ -234,6 +225,7 @@ def _git_commit() -> str | None:
 
 
 def _run_episode(cfg: RunConfig, solver, task_index: int, trial: int) -> dict:
+    """Play one episode with fresh meters; returns its episodes.jsonl record."""
     meters = {
         role: ServingMeter(role=role, model=spec.name)
         for role, spec in cfg.models.items()
@@ -328,22 +320,11 @@ def _summarize(results: list[dict]) -> dict:
     if n == 0:
         return {"n_episodes": 0}
 
-    # Episodes the HARNESS cut short are measurement artifacts, not results.
-    # Two kinds: provider rate limits, and our own per-episode wall-clock cap.
-    # Scoring them 0 penalises whichever arm makes the most LLM calls, which is
-    # exactly the variable under test.
-    #
-    # Excluding them is not neutral either: a truncated episode is usually a
-    # LONG one, and long tasks are harder, so the excluded estimate is biased
-    # UPWARD. Both numbers are therefore reported -- success_rate over the
-    # episodes that ran to completion, and success_rate_pessimistic counting
-    # every truncation as a failure. The truth lies between them, and when
-    # truncation is common they are far apart and neither should be quoted
-    # alone.
-    # context_overflow (prompt outgrew the serving window) is bracketed the
-    # same way: under the context-load experiment it is real harm to a loaded
-    # agent but its threshold is a serving setting, so neither reading alone
-    # is right.
+    # Episodes the harness cut short (rate limits, the wall-clock cap, context
+    # overflow) are bracketed rather than scored: success_rate excludes them,
+    # success_rate_pessimistic counts them as failures. Scoring them 0 would
+    # penalise the arms that make the most calls; excluding them biases the
+    # rate upward, since the truncated episodes tend to be the long, hard ones.
     truncated = [r for r in results
                  if r["terminated_by"] in ("rate_limited", "time_limit",
                                            "context_overflow")]
@@ -431,15 +412,9 @@ LEADER_ROLES = ("agent", "supervisor",   # whoever talks to the customer;
 
 
 def _context_stats(results: list[dict]) -> dict:
-    """How full each agent's context got -- the manipulation check of the
-    context-load experiment. The hypothesis is about the LEADER (the single
-    agent, or the multi supervisor): its peak prompt per episode is the number
-    that must differ between arms under load, or nothing can be concluded.
-
-    Workers are summarised by their largest call in the episode: a stateless
-    worker's context resets every delegation, so that is the fullest single
-    delegation any worker had.
-    """
+    """How full the agents' contexts got: the manipulation check of the
+    context-load experiment. For the leader (whoever talks to the customer), the
+    peak prompt per episode; for the workers, their largest single call."""
     def dist(vals: list[int]) -> dict | None:
         if not vals:
             return None

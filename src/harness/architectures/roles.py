@@ -1,54 +1,34 @@
-"""Roles, the tool partition, and the tool layouts.
+"""Roles, the tool partition and the tool layouts, shared by both frameworks.
 
-Which agents exist and which tools each one may call. Shared by both
-frameworks, so a result difference can never come from tool access.
-
-The layout axis answers one question: does the write-capable agent have read
-access? The domain policy requires checking an order's status before modifying
-it, so under STRICT the transaction worker cannot comply and writes on
-unverified data.
+Defines which agents exist (supervisor and workers, or triage and action for
+the handoff arm) and which tools each may call. A layout decides whether the
+write-capable worker can read; under STRICT, the thesis setting, the transaction
+worker has no read tools and acts on the supervisor's instruction.
 """
 
 from __future__ import annotations
 
 
+# Tools are partitioned by name prefix; partition_tools raises on any tool that
+# matches neither list, so a new tau-bench tool cannot land in the wrong group.
 READ_PREFIXES = ("find_", "get_", "list_", "search_", "calculate")
-
-
 WRITE_PREFIXES = ("cancel_", "exchange_", "modify_", "return_", "book_",
                   "update_", "send_")
 
-
-# Tools every role gets. Both are pure functions with no database access, so
-# sharing them does not breach "the supervisor holds no data tools".
-#   think      no-op scratchpad
-#   calculate  arithmetic. It matched READ_PREFIXES and so lived with the
-#              lookup worker, leaving the supervisor -- the only agent that
-#              composes the customer reply, and therefore the only one needing
-#              totals -- unable to compute without a delegation round-trip.
-#              Measured before this change: calculate used in 0/115 episodes,
-#              while wrong arithmetic was the dominant output-gate failure
-#              (e.g. 918.45 stated where 918.43 was required).
+# Tools every role gets; both are pure functions without database access.
+#   think      a no-op scratchpad
+#   calculate  arithmetic, shared so that the agent writing the customer's reply
+#              can compute totals without a delegation
 SHARED_TOOLS = {"think", "calculate"}
-
-
 ORCHESTRATOR_TOOLS = {"transfer_to_human_agents"}  # escalation: supervisor only
 
-
-# roles
+# Roles
 SUPERVISOR = "supervisor"
-
-
 LOOKUP = "lookup"
-
-
 TRANSACTION = "transaction"
 
-
-# extra partition groups (not roles: these are merged into role tool lists)
+# Partition groups that are merged into the roles' tool lists (not roles)
 SHARED = "shared"
-
-
 ORCHESTRATOR = "orchestrator"
 
 
@@ -57,17 +37,8 @@ def partition_tools(tools_info: list[dict]) -> dict[str, list[dict]]:
 
         lookup        read-only data access   -> lookup worker
         transaction   state-changing          -> transaction worker
-        shared        no-op (think)           -> every role
+        shared        think, calculate        -> every role
         orchestrator  escalation              -> supervisor
-
-    The lookup/transaction split is strict: the transaction worker gets no
-    read tools, so it must be told everything it needs by the supervisor.
-    That is deliberate — it is what makes the architecture's coordination
-    cost visible in the token counts. (Worth revisiting after first results.)
-
-    Both prefix lists are explicit and anything unrecognized raises, so a
-    future tau-bench version with new tool names fails loudly here rather
-    than silently handing a tool to the wrong specialist.
     """
     groups: dict[str, list[dict]] = {
         LOOKUP: [], TRANSACTION: [], SHARED: [], ORCHESTRATOR: []
@@ -188,30 +159,16 @@ WORKER_FOR_DELEGATION_TOOL = {
 }
 
 
-# The axis is: does the write-capable agent have read access?
-STRICT = "strict"                        # no  -- transaction worker cannot read
+# Tool layouts: does the write-capable agent have read access?
+STRICT = "strict"                            # no: the transaction worker cannot read
+ORCHESTRATOR_WRITES = "orchestrator_writes"  # indirectly: the supervisor writes
+TRANSACTION_READS = "transaction_reads"      # yes: every read tool
+TRANSACTION_VERIFY = "transaction_verify"    # only the reads in VERIFY_TOOLS
 
-
-ORCHESTRATOR_WRITES = "orchestrator_writes"   # indirectly -- supervisor writes,
-
-
-#                                               and gets data via lookup prose
-TRANSACTION_READS = "transaction_reads"  # yes -- transaction worker reads too
-# yes, but only the reads that verify its own preconditions. The policy
-# requires checking an entity's state before mutating it; that needs get_* on
-# the entities being touched, not the discovery tools (find_user_id_by_*,
-# list_all_product_types) which belong to lookup. Giving the writer ALL reads
-# had no measurable effect (p=1.000, identical on 91/115 test tasks), so this
-# tests whether a *minimal, principled* read grant differs from both extremes.
-TRANSACTION_VERIFY = "transaction_verify"
-
-# the reads a write-capable agent needs to check its own preconditions:
-# the state of the entities it is about to change, and arithmetic.
-# Airline's counterparts: the user and the reservation, and the two flight
-# searches -- airline has no get-flight tool, so availability and price of a
-# flight to book can only be checked by searching (as retail's
-# get_product_details lists a product's variants). list_all_airports is
-# browsing and stays with lookup/triage, like list_all_product_types.
+# The reads that check the state of what a write-capable agent is about to
+# change. Airline has no get-flight tool, so its flight searches are how a flight
+# is checked before booking. Discovery and browsing (find_user_id_*, list_all_*)
+# stay with the lookup worker or the triage agent.
 VERIFY_TOOLS = {"get_order_details", "get_user_details", "get_product_details",
                 "get_reservation_details", "search_direct_flight",
                 "search_onestop_flight"}

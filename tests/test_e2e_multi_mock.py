@@ -1,30 +1,15 @@
 #!/usr/bin/env python3
-"""Strict offline end-to-end test for the multi-agent arms. No API keys.
+"""End-to-end test of the multi-agent arms, offline.
 
-A scripted mock model plays all three roles -- supervisor, lookup worker,
-transaction worker -- replaying a task's ground-truth actions through the real
-harness path:
+A mock model plays every role, replaying a task's reference actions through the
+real path; it tells the roles apart by the tools each request offers. The test
+fails on anything short of a clean episode: an exception, a reward below 1.0, a
+worker never delegated to, a role not metered separately, or a role overrunning
+its script.
 
-    runner -> solver -> supervisor -> delegation tool -> worker
-           -> tool shims -> env.step -> session.respond
-           -> user simulator (mock) -> ###STOP### -> reward
-
-The mock tells the roles apart by the tools each request was offered, because
-in a homogeneous run every role shares one model name.
-
-Strict, in the sense that it fails on anything short of a clean episode:
-
-    * no exception may escape the solver (terminated_by must not be agent_error)
-    * tau-bench's reward must be exactly 1.0
-    * both workers must actually have been delegated to
-    * every role must have been metered separately
-    * no role may overrun its script (that would mean the agent took more
-      turns than the architecture should need)
-
-Run:  python tests/test_e2e_multi_mock.py
-      python tests/test_e2e_multi_mock.py --framework langgraph
+Run:  python tests/test_e2e_multi_mock.py [--framework langgraph]
       python tests/test_e2e_multi_mock.py --layout orchestrator_writes
-      python tests/test_e2e_multi_mock.py --fanout     # multi_fanout (langgraph)
+      python tests/test_e2e_multi_mock.py --fanout
       python tests/test_e2e_multi_mock.py --handoff --framework both
 """
 
@@ -170,9 +155,9 @@ def check_fanout(task_index: int) -> bool:
     worker starting from the same context size (no worker inherits another's
     reads), and the delegation count must be one per task plus the write.
 
-    The first task issues its reads plus extra calls IN ONE TURN, past the
-    tool-call budget, as qwen did in the first smoke run. The calls past the
-    budget must be refused before env.step, so the reward is unaffected.
+    The first task issues its reads plus extra calls in one turn, past the
+    tool-call budget; the calls past the budget must be refused before
+    env.step, so the reward is unaffected.
     """
     from harness.architectures import FANOUT_WORKER_STEPS, get_solver
     from harness.config import ModelSpec, RunConfig

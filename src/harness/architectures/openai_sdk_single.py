@@ -1,12 +1,9 @@
-"""Single-agent baseline, OpenAI Agents SDK.
+"""Single-agent baseline, OpenAI Agents SDK: mirror of langgraph_single.
 
-Mirror of langgraph_single: the SDK's Runner executes tool calls until the
-agent produces a final text output, which the outer loop relays to the
-simulated user through session.respond().
-
-The SDK is pointed at the same OpenAI-compatible endpoint (vLLM or OpenAI)
-via a custom AsyncOpenAI client carrying the metered httpx client, so
-measurement is identical to the LangGraph runs.
+Runner.run executes tool calls until the agent produces a final text output,
+which goes to the customer through session.respond(). The SDK talks to the same
+OpenAI-compatible endpoint through an AsyncOpenAI client carrying the metered
+httpx client, so measurement matches the LangGraph runs.
 """
 
 from __future__ import annotations
@@ -35,13 +32,9 @@ SYSTEM_PROMPT = (
 def make_metered_client(spec, meter: ServingMeter) -> AsyncOpenAI:
     """AsyncOpenAI on the spec's endpoint with a metered HTTP client.
 
-    request_timeout is passed explicitly, as make_metered_llm does for
-    LangGraph. Without it the openai client inherits the metered httpx
-    client's 120 s timeout, and until 7 Nov 2026 every SDK arm did: a call
-    over 120 s was dropped and retried unseen (the meter records only the
-    answered attempt), while LangGraph waited up to request_timeout. That cut
-    off SDK runaway generations (2 of 639 SDK episodes, each waiting 2-13 min
-    on retries) and would also cut off legitimate long prefills at padding.
+    request_timeout is passed explicitly, as for LangGraph; otherwise the client
+    would inherit the metered httpx client's 120 s timeout and silently retry
+    every longer call.
     """
     kwargs: dict = dict(base_url=spec.base_url, api_key=spec.api_key,
                         http_client=meter.make_async_client(),
@@ -53,9 +46,7 @@ def make_metered_client(spec, meter: ServingMeter) -> AsyncOpenAI:
 
 def model_settings(spec) -> ModelSettings:
     """The spec's sampling settings for an SDK agent, sent only when set, as
-    make_metered_llm does for LangGraph. Until 13 Nov 2026 only temperature
-    was passed, so a max_tokens in the config would have capped the LangGraph
-    arms and not the SDK ones."""
+    make_metered_llm does for LangGraph."""
     kwargs: dict = {}
     if spec.temperature is not None:
         kwargs["temperature"] = spec.temperature
@@ -125,6 +116,7 @@ def solve(session: TauSession, cfg: RunConfig,
 
 async def _solve_async(session: TauSession, cfg: RunConfig,
                        meters: dict[str, ServingMeter]) -> None:
+    """The customer loop, as in langgraph_single."""
     spec = cfg.models["agent"]
     client = make_metered_client(spec, meters["agent"])
     model = OpenAIChatCompletionsModel(model=spec.name, openai_client=client)
@@ -140,6 +132,7 @@ async def _solve_async(session: TauSession, cfg: RunConfig,
     conversation: list[dict] = [
         {"role": "user", "content": session.initial_observation}
     ]
+    # one customer turn per iteration: Runner.run works until a final text output
     while not session.done:
         result = await Runner.run(
             agent,
@@ -150,5 +143,6 @@ async def _solve_async(session: TauSession, cfg: RunConfig,
         reply = str(result.final_output)
         user_reply, done = session.respond(reply)
         if not done:
+            # the run's full history, tool calls included, plus the answer
             conversation = result.to_input_list()
             conversation.append({"role": "user", "content": user_reply})

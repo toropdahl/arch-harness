@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
-"""Run several arms from one config, sequentially or in parallel.
+"""Run several arms, frameworks and padding levels from one config.
 
-    python scripts/sweep.py configs/retail_dev.yaml --trials 3
-    python scripts/sweep.py configs/retail_dev.yaml --arms single multi_homogeneous
-    python scripts/sweep.py configs/retail_test.yaml --trials 3 --parallel
+    python scripts/sweep.py configs/thesis_retail.yaml \
+        --arms single multi_handoff --pad-tokens 0 8000
 
---dry-run prints the episode count and nothing else, which is the cheap way to
-check what a sweep would cost before starting it.
+Cells run one after another, or at once with --parallel; --dry-run prints the
+number of episodes without running anything.
 """
 import argparse
 import subprocess

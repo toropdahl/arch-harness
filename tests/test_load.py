@@ -1,22 +1,12 @@
-"""Tests for the context-load manipulation (src/harness/load.py).
+"""The context-load padding changes what the agent sees and nothing else.
 
-The experiment is only valid if padding changes what the agent SEES and
-nothing else. Each test below guards one property the analysis relies on:
-
-1  L0 is a byte-for-byte no-op through TauSession.call_tool, so runs made
-   before this code existed can serve as the L0 cells
-2  padding is deterministic per call (identical across arms and trials) and
-   differs between calls
-3  padding never reaches the database: replaying gold actions at L2 leaves
-   exactly the same data hash as at L0, and the full harness path (mock model
-   -> framework -> tool shims -> env.step -> user sim) still scores 1.0
-4  padding size lands within 10% of the target
-5  errors, bare strings, write tools and non-listed tools are never padded,
-   and products already in the observation are never used as padding
-6  the YAML context_load block parses, and bad values fail loudly
-
-No API keys or network: the user simulator is never called (reset is
-stubbed) except in test 3b, which uses the local mock server.
+    1  pad_tokens=0 leaves every observation unchanged
+    2  padding is deterministic per call and differs between calls
+    3  padding never reaches the database, and the full path still scores 1.0
+    4  padding lands within 10% of its target size
+    5  errors, bare strings, write tools and unlisted tools are never padded,
+       and products already in the observation are never used as padding
+    6  the context_load config block parses, and bad values fail
 
 Run:  python tests/test_load.py      (or pytest tests/test_load.py)
 """

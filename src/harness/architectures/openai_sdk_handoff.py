@@ -1,40 +1,16 @@
-"""Multi-agent by handoff ("swarm"), OpenAI Agents SDK.
+"""Multi-agent by handoff ("swarm"), OpenAI Agents SDK: mirror of langgraph_handoff.
 
-Mirror of langgraph_handoff: the same two roles, tools, prompts, tool
-descriptions and note framing, all from roles.py and prompts.py. Unlike the
-other SDK multi arms, which build delegation as ordinary function tools so
-both frameworks stay byte-identical, this one uses the SDK's own handoff
-primitive -- it is the reference implementation of the recipe the arm follows
-(notes/2026-11-04-handoff-arm.md):
+Uses the SDK's own handoff primitive. The receiving agent takes over inside the
+same Runner.run, and result.last_agent holds the conversation for the next
+customer turn. The input filter gives the next agent the customer-visible
+transcript plus the note and no tool items, like the SDK's remove_all_tools but
+keeping the note.
 
-    handoff(target, tool_name_override="transfer_to_<target>_agent",
-            input_type=HandoffNote, on_handoff=..., input_filter=...)
-
-The receiving agent takes over inside the same Runner.run and writes the next
-reply itself; result.last_agent holds the conversation for the next customer
-turn.
-
-The input filter implements the context rule shared with LangGraph: the next
-agent gets the customer-visible transcript plus the sender's note, and no tool
-items at all. That is the SDK's handoff_filters.remove_all_tools, except that
-the note survives (the SDK would drop the handoff call and its arguments with
-the other tool items). The filter builds the input from our own transcript
-rather than calling remove_all_tools on the run history, because text the model
-emitted alongside a tool call survives remove_all_tools but was never shown to
-the customer, and LangGraph's transcript does not contain it either.
-
-Two framework differences:
-- Where LangGraph answers a handoff with a refusal (the cap, or a second
-  handoff before the customer has replied), the SDK disables the handoff tool
-  (is_enabled), since an SDK handoff cannot decline once invoked. The model
-  calls the hidden tool now and then regardless (its prompt names it), and
-  that call gets LangGraph's refusal text as its result
-  (RunConfig.tool_not_found_behavior, _tool_not_found below). Until 7 Nov
-  2026 the SDK raised ModelBehaviorError there and the episode crashed: 3 of
-  345 GPU-simulator episodes, each a handoff back right after a handoff.
-- max_turns bounds one Runner.run, which may span both agents; LangGraph gives
-  each agent's invoke its own limit. The budget (sdk_max_turns) is the same
-  per customer turn.
+Two framework differences. Where LangGraph answers a refused handoff with a
+message, the SDK hides the handoff tool (is_enabled) and answers a call to the
+hidden tool with the same refusal (_tool_not_found). And max_turns bounds one
+Runner.run, which may span both agents; the budget per customer turn is the
+same.
 """
 
 from __future__ import annotations
@@ -59,6 +35,7 @@ from .roles import (ACTION, HANDOFF_TOOL_FOR, TRIAGE, partition_tools,
 
 
 class HandoffNote(BaseModel):
+    """The handoff tool's argument: the note the receiving agent is given."""
     note: str = Field(description=HANDOFF_NOTE_DESCRIPTION)
 
 
@@ -78,6 +55,8 @@ def _make_handoff(source: str, target_agent: Agent, target: str,
         session.log_handoff(source, target, data.note)
 
     def _filter(data):
+        # the context rule: the customer-visible transcript plus the note,
+        # and none of the run's tool items
         frame = HANDOFF_NOTE_FRAME.format(source=source,
                                           note=note[0] if note else "")
         return data.clone(
@@ -108,6 +87,8 @@ def solve(session: TauSession, cfg: RunConfig,
 
 async def _solve_async(session: TauSession, cfg: RunConfig,
                        meters: dict[str, ServingMeter]) -> None:
+    """The handoff loop, as in langgraph_handoff; after each run,
+    result.last_agent is the agent holding the conversation."""
     groups = partition_tools(session.tools_info)
     agents = {
         role: Agent(

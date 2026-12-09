@@ -1,38 +1,13 @@
 #!/usr/bin/env python3
-"""Correct rewards in runs made before the terminal-tool fix.
+"""Correct the rewards of runs made before the terminal-tool fix (exploratory phase).
 
     python scripts/tools/rescore.py results/*/episodes.jsonl
-    python scripts/tools/rescore.py --write results/oa_multi_mini/episodes.jsonl
+    python scripts/tools/rescore.py --write results/<run>/episodes.jsonl
 
-THE BUG. tau-bench's Env.calculate_reward() builds its reference hash by
-reloading the database and replaying the gold actions, and never restores the
-agent's state:
-
-    data_hash = self.get_data_hash()      # agent state
-    self.data = self.data_load_func()     # reset
-    for action in self.task.actions: self.step(action)
-    gt_data_hash = self.get_data_hash()   # env.data is now GOLD
-
-Stock tau-bench calls it once, at episode end, so that is harmless. This
-harness used to ignore `done` when a terminal tool (transfer_to_human_agents)
-fired, letting the episode continue. The env therefore scored twice: correctly
-at the terminal tool, then again at ###STOP### comparing gold against gold,
-where r_actions was automatically true. 178 episodes across 20 runs were
-affected and 158 of them scored 1.0 -- biasing results toward whichever arm
-escalated most, which is the multi-agent arms.
-
-THE CORRECTION. In stock tau-bench the episode ends at the terminal tool, so
-the correct reward is the one computed there. That value is logged as
-`reward_at_terminal_tool` in the `env_terminal` trajectory entry, and it is
-sound: the first calculate_reward() ran on the agent's true state, before the
-mutation.
-
-Episodes that called a terminal tool in runs predating the `env_terminal`
-logging cannot be corrected -- they are reported as UNRESCORABLE and must be
-excluded rather than used.
-
---write rewrites the file in place (a .bak copy is kept) and marks each
-corrected episode with "rescored": true.
+Those runs scored an escalated episode a second time against the reference
+state, so it always passed. The correct reward is the one logged at the terminal
+tool (reward_at_terminal_tool); episodes without that log are reported as
+unrescorable. --write rewrites the file in place and keeps a .bak copy.
 """
 
 from __future__ import annotations

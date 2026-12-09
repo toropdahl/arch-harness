@@ -1,16 +1,11 @@
 #!/usr/bin/env bash
-# Run one or more arms, then shut vLLM down.
+# Run one or more arms one after another, then shut vLLM down (exploratory phase).
 #
 #   ./shell_scripts/run_and_shutdown.sh configs/vllm_test.yaml single multi_homogeneous
 #   KEEP_VLLM=1 ./shell_scripts/run_and_shutdown.sh configs/vllm_smoke.yaml single
 #
-# Arms run SEQUENTIALLY, each at the config's concurrency. That is deliberate:
-# with one vLLM endpoint the GPU is the bottleneck, so running arms in parallel
-# adds no throughput but does make them contend with each other -- which makes
-# latency incomparable between arms. Sequential arms at identical concurrency
-# keep conditions identical, which is what the comparison needs.
-#
-# KEEP_VLLM=1 skips the shutdown.
+# Arms run sequentially at the config's concurrency, so they never compete for the
+# GPU and their wall times stay comparable. KEEP_VLLM=1 skips the shutdown.
 set -uo pipefail
 
 CONFIG="${1:-}"

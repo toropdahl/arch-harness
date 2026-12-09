@@ -1,29 +1,11 @@
-"""Context load: padding tool observations with task-irrelevant content.
+"""Context load: padding tool observations with task-irrelevant catalog records.
 
-The manipulation of the context-load experiment
-(notes/2026-10-25-context-load-plan.md). The thesis hypothesis is that
-multi-agent decomposition helps by keeping the leader's context small, but on
-tau-bench retail as shipped the single agent peaks at ~6k tokens of a 131k
-window -- the leader is never loaded, so the hypothesis was never tested. This
-module adds load in controlled steps.
-
-Three properties, each enforced by tests/test_load.py:
-
-* the database is never touched -- padding is applied to the observation
-  string after env.step has run, so reward cannot change;
-* pad_tokens=0 returns the observation unchanged, byte for byte;
-* padding is deterministic per call -- seeded from (task, tool, kwargs,
-  level) -- so every arm and every trial sees identical padding for the same
-  call and comparisons stay paired.
-
-Padding is a related_products list of full product records from the retail
-catalog, excluding any product the observation already mentions. That is
-realistic e-commerce payload in the domain's own schema, but it carries real
-product and item ids, so part of the load is interference, not just length.
-
-Airline (pad_source "flights") is the same construction in its own schema: a
-related_flights list of full flight records (route, schedule, and status and
-prices per date), excluding any flight the observation already mentions.
+The padding is a related_products (retail) or related_flights (airline) list of
+full records, excluding anything the observation already mentions. Three
+properties, enforced by tests/test_load.py: the database is never touched
+(padding is applied after env.step), pad_tokens=0 leaves the observation
+unchanged, and padding is deterministic per call, so every arm and trial sees
+the same padding for the same call.
 """
 
 from __future__ import annotations
@@ -35,7 +17,9 @@ from typing import Any
 
 from .config import ContextLoad
 
-CHARS_PER_TOKEN = 4          # rough, tokenizer-agnostic; calibrated in the pilot
+# Nominal size only: Qwen's tokenizer packs these records at about 2.2 characters
+# per token, so a padded read adds about 1.8 times pad_tokens.
+CHARS_PER_TOKEN = 4
 PAD_KEY = "related_products"
 FLIGHT_PAD_KEY = "related_flights"
 

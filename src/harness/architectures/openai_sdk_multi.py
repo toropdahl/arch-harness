@@ -1,23 +1,8 @@
-"""Multi-agent homogeneous, OpenAI Agents SDK.
+"""Supervisor-worker arms, OpenAI Agents SDK: mirror of langgraph_multi.
 
-Mirror of langgraph_multi: supervisor + two stateless tool-partitioned
-workers, using the same prompts, the same tool partition and the same
-delegation-tool schemas from multi_common, so a difference in results
-between the frameworks cannot come from role design or wording.
-
-Shape of an episode (identical to the LangGraph version):
-
-    outer loop:
-        Runner.run(supervisor) until it produces a final text output
-            the supervisor's tools are the two delegation tools (plus
-            escalate/think); each delegation tool handler runs a nested
-            Runner.run on a worker and returns its report as the tool result
-        supervisor's text -> session.respond() -> user reply
-        repeat until the user stops or the turn cap is hit
-
-Agent.as_tool() would be the idiomatic SDK way to express delegation, but
-it generates its own tool name/description/parameter. We build the
-delegation tools from multi_common.DELEGATION_TOOLS instead so both
+Each delegation tool runs a nested Runner.run on a worker and returns its report
+as the tool result. The delegation tools are built from
+multi_common.DELEGATION_TOOLS rather than with Agent.as_tool(), so both
 frameworks show the model byte-identical tool definitions.
 """
 
@@ -81,6 +66,7 @@ def _make_model(cfg: RunConfig, role: str,
 
 
 def _settings(cfg: RunConfig, role: str) -> ModelSettings:
+    """The role's sampling settings (the agent's, unless the role has its own)."""
     return model_settings(cfg.models.get(role, cfg.models["agent"]))
 
 
@@ -217,28 +203,29 @@ def _make_supervisor_agent(session: TauSession, cfg: RunConfig,
 @register("openai_sdk", "multi_homogeneous")
 def solve_strict(session: TauSession, cfg: RunConfig,
                  meters: dict[str, ServingMeter]) -> None:
-    """Arm A: supervisor holds no data tools at all."""
+    """The Supervisor arm: the supervisor holds no data tools."""
     asyncio.run(_solve_async(session, cfg, meters, STRICT))
 
 
 @register("openai_sdk", "multi_orchestrator_writes")
 def solve_orchestrator_writes(session: TauSession, cfg: RunConfig,
                               meters: dict[str, ServingMeter]) -> None:
-    """Arm C: supervisor holds the write tools."""
+    """The supervisor holds the write tools."""
     asyncio.run(_solve_async(session, cfg, meters, ORCHESTRATOR_WRITES))
 
 
 @register("openai_sdk", "multi_transaction_reads")
 def solve_transaction_reads(session: TauSession, cfg: RunConfig,
                             meters: dict[str, ServingMeter]) -> None:
-    """Arm D: transaction worker holds read tools as well as write tools."""
+    """As strict, but the transaction worker also holds every read tool."""
     asyncio.run(_solve_async(session, cfg, meters, TRANSACTION_READS))
 
 
 @register("openai_sdk", "multi_transaction_verify")
 def solve_transaction_verify(session: TauSession, cfg: RunConfig,
                              meters: dict[str, ServingMeter]) -> None:
-    """Arm: transaction worker holds only precondition-verifying reads."""
+    """As strict, but the transaction worker holds the reads that check what
+    it changes (VERIFY_TOOLS)."""
     asyncio.run(_solve_async(session, cfg, meters, TRANSACTION_VERIFY))
 
 

@@ -1,27 +1,10 @@
 #!/usr/bin/env python3
-"""Write each tau-bench domain policy ("wiki") to a file for reading and editing.
+"""Write each tau-bench domain policy to a file, with a per-section summary.
 
-The wiki is the domain policy every agent currently receives verbatim in its
-system prompt. In the multi-agent architectures that is a problem: the wiki is
-written for a single customer-facing agent, so a worker that receives it
-believes it is talking to the customer and must authenticate them -- using
-tools it does not have.
+    python scripts/tools/dump_wiki.py [--env retail] [--out wiki]
 
-Writes two files per domain:
-
-    <env>_wiki.md             the policy verbatim, for editing into role-specific
-                              versions
-    <env>_wiki_sections.md    one row per heading: size, and counts of the
-                              signals that matter for splitting it -- read
-                              verbs, write verbs, and customer-facing language
-
-The counts are evidence, not a verdict: which role needs which section is a
-judgement call, and the verb counts alone get it wrong (write verbs saturate
-the whole document, preamble included). Read the sections.
-
-Usage:
-    python scripts/tools/dump_wiki.py                 # retail + airline -> wiki/
-    python scripts/tools/dump_wiki.py --env retail --out wiki
+The summary (size, read and write verbs, customer-facing language per section)
+supported slicing the policy per role (architectures/policy.py).
 """
 
 from __future__ import annotations

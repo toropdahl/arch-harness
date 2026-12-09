@@ -1,19 +1,10 @@
-"""Airline domain and the configurable user simulator, with no API keys.
+"""Airline domain and the configurable user simulator, offline.
 
-A scripted mock model replays one airline task's ground-truth actions through
-the real harness, for each airline arm and both frameworks:
-
-    single            the whole script, plus one padded read at 2000 tokens
-    multi_homogeneous supervisor -> lookup (reads) -> transaction (writes)
-    multi_handoff     triage (reads) -> transfer_to_action_agent -> action
-
-tau-bench's database-hash reward must come out as exactly 1.0. The user
-simulator is reached only through cfg.user_base_url (OPENAI_API_BASE is
-unset), so user_sim.configure_user_simulator is what routes it, and its cost
-must be the SUM over every simulator call, not the last call's.
-
-Offline checks on top: airline prompts and delegation tools use airline's
-nouns, the handoff partition, config defaults, and results-dir naming.
+A mock model replays one airline task's reference actions for each airline arm
+(single, multi_homogeneous, multi_handoff) in both frameworks; the reward must be
+exactly 1.0. The simulator is reached only through cfg.user_base_url, and its
+cost must be summed over all its calls. Also checks airline prompts, delegation
+tools, the handoff partition, config defaults and results-folder naming.
 
 Run:  python tests/test_airline_mock.py
 """

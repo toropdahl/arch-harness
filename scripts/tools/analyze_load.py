@@ -1,41 +1,12 @@
 #!/usr/bin/env python3
-"""Analysis of the context-load experiment (notes/2026-10-25-context-load-plan.md).
+"""Analysis of the exploratory context-load pilot runs (before the thesis runs).
 
-    python scripts/tools/analyze_load.py results/pilot_dev_*
-    python scripts/tools/analyze_load.py results/test_langgraph_* \
-        --out notes/figures/load --json notes/figures/load/stats.json
+    python scripts/tools/analyze_load.py results/<run> ...
 
-Each argument is a results/<run>/ directory holding config.yaml and
-episodes.jsonl. A cell is (architecture, pad_tokens), read from the config
-snapshot, so run names do not matter. Reports, per cell:
-
-  outcome        success with Wilson CI, escalations, cost, LLM calls, wall time
-  manipulation   leader peak prompt tokens (H2), worker peak, padding chars
-  communication  what the agents send each other -- see below
-  interference   padding ids that the agent USED, i.e. load that acted as
-                 distraction rather than as length
-  H1             difference-in-differences of single vs multi between the
-                 lowest and highest level, paired bootstrap CI over tasks
-
-Communication (multi-agent cells only). The hypothesis says workers keep the
-supervisor's context small by absorbing tool traffic and returning compact
-reports. That is a claim about the CHANNEL between agents, so it is measured
-directly:
-
-  instruction chars      supervisor -> worker, per delegation
-  report chars           worker -> supervisor, per delegation (mean, p90)
-  compression            report chars / tool-observation chars inside the same
-                         delegation; the share of tool traffic that crosses the
-                         boundary
-  report leakage         share of reports carrying an id that exists ONLY in
-                         padding: the worker passed load through to the leader
-  BLOCKED / zero-tool    worker status and work per delegation
-  delegations/episode    round trips
-
-"Padding-only" ids: ids found in related_products blocks that never occur in
-any unpadded observation, user message or instruction of the episode. An id
-that is both padding and legitimately relevant (a product the customer later
-asks about) is excluded, so leakage and interference are not over-counted.
+Per cell (architecture, padding level, read from each run's config snapshot):
+success, the leader's and the workers' peak prompts, what the agents send each
+other (instruction and report sizes, how much tool output crosses into reports)
+and padding ids that the agents went on to use.
 """
 
 from __future__ import annotations
@@ -88,10 +59,8 @@ def load_cells(dirs: list[Path]) -> dict[tuple[str, int], list[dict]]:
 def select_execution(eps: list[dict], name: str = "") -> list[dict]:
     """The episodes of ONE logical run from a dir that may hold several.
 
-    episodes.jsonl is append-only, so a dir can hold unrelated executions of
-    the same run_name -- on the GPU box, test_langgraph_single holds the
-    pre-fix Oct 19 run (3 trials) as well as the Oct 25 post-fix run. Blending
-    them would put pre-fix rewards into the baseline.
+    episodes.jsonl is append-only, so a folder can hold several executions of
+    the same run name, possibly from different code versions.
 
     Rule: take the latest execution. An earlier execution is merged in only if
     it is a --resume partner -- none of its (task, trial) pairs appear in any

@@ -1,16 +1,9 @@
-"""Scripted OpenAI-compatible chat-completions server for offline testing.
+"""Scripted OpenAI-compatible chat-completions server for the offline tests.
 
-Serves POST /v1/chat/completions and routes by requested model name:
-
-* agent model  -> replays a fixed script of responses (tool calls, then a
-  final text reply), one per request, in order
-* user model   -> plays the tau-bench user simulator's model: first call
-  returns the opening customer message, later calls return ###STOP###
-
-This lets the entire integration layer (framework agent -> tool shims ->
-env.step -> user simulator loop -> reward) run end to end with zero API
-keys and fully deterministic behavior. Responses include a usage block so
-the serving-layer meter is exercised too.
+Routes by model name: the agent model replays a fixed script of responses (tool
+calls, then a reply), and the user model plays the simulated customer (an
+opening message, then ###STOP###). Responses carry a usage block, so the
+serving-layer meter is exercised too.
 """
 
 from __future__ import annotations

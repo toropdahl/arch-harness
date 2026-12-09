@@ -1,19 +1,10 @@
 #!/usr/bin/env bash
-# The serving configuration used for every GPU arm in this thesis.
+# vLLM serving command of the exploratory phase (qwen3.5-397b, int4, 8 GPUs).
 #
-# Recorded verbatim from the live process on vs-c1 (8 x 40GB) on 2026-10-25.
-# It is part of the experimental setup, not a convenience: --max-model-len,
-# the quantization and the tensor-parallel size all affect throughput and
-# therefore the wall-time column in the results tables, so arms served with
-# different flags are not comparable to each other.
-#
-# --enable-auto-tool-choice plus a tool-call parser matching the model family
-# are load-bearing. Without them the agent emits plain prose, never calls a
-# tool, and every episode scores 0 -- which reads as a code fault rather than
-# a serving misconfiguration.
-#
-# On vs-c1 this is normally started via Docker rather than by running this
-# script; the flags are what matter and they are identical either way.
+# The thesis runs used shell_scripts/make_thesis_container.sh instead. The serving
+# flags are part of the experimental setup: the context length, quantization and
+# tensor parallelism change wall time, and without --enable-auto-tool-choice and a
+# matching tool-call parser the model never calls a tool.
 set -euo pipefail
 
 exec vllm serve /models/qwen3.5-397b-int4 \

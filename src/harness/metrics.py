@@ -1,18 +1,10 @@
-"""Serving-layer measurement.
+"""Serving-layer measurement: token counts and latency read from the model server's
+own HTTP responses through httpx event hooks, identical across both frameworks.
 
-Token counts and latency are captured at the HTTP layer, from the serving
-endpoint's own response (vLLM or OpenAI), via httpx event hooks. This makes
-measurement identical across LangGraph and the OpenAI Agents SDK and
-independent of each framework's self-reported usage, which is a stated
-methodological requirement of the project.
+    meter = ServingMeter(role="agent", model="qwen3.5-35b-a3b")
+    http_client = meter.make_async_client()   # pass to AsyncOpenAI / ChatOpenAI
 
-Usage:
-    meter = ServingMeter(role="agent", model="qwen2.5-72b-instruct")
-    http_client = meter.make_async_client()
-    # pass http_client to AsyncOpenAI(...) / ChatOpenAI(http_async_client=...)
-
-Limitation: hooks parse non-streaming JSON responses. Run all agents with
-stream=False (the default in both frameworks when not requested).
+The hooks parse non-streaming JSON, so agents run with stream=False.
 """
 
 from __future__ import annotations
@@ -27,7 +19,7 @@ import httpx
 
 @dataclass
 class CallRecord:
-    role: str                 # which agent role made the call (agent/planner/worker/...)
+    role: str                 # the role that made the call (agent, supervisor, lookup, ...)
     model: str
     prompt_tokens: int
     cached_tokens: int        # prompt tokens served from prefix cache (subset of prompt_tokens)
@@ -57,10 +49,8 @@ class ServingMeter:
                 status: int = 200) -> None:
         if "/chat/completions" not in str(request.url):
             return
-        # Only successful completions are billable calls. A 429 or 5xx carries
-        # no usage block, so recording it would add a zero-token CallRecord and
-        # inflate n_llm_calls. Harmless when requests are serial and rare;
-        # under concurrency, rate-limit responses are neither.
+        # Only successful completions count: a 429 or 5xx carries no usage
+        # block and would add a zero-token call to n_llm_calls.
         if not 200 <= status < 300:
             return
         t0 = request.extensions.get("_t0")
@@ -100,6 +90,8 @@ class ServingMeter:
         )
 
     def make_async_client(self) -> httpx.AsyncClient:
+        """An httpx client whose hooks record every chat-completions response;
+        pass it to the framework's OpenAI client."""
         return httpx.AsyncClient(
             event_hooks={
                 "request": [self._on_request_async],

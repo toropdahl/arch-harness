@@ -1,32 +1,13 @@
-"""Multi-agent, LangGraph. Two arms from one code path.
+"""Supervisor-worker arms, LangGraph: one code path (_solve) for every tool layout,
+including multi_homogeneous and multi_fanout.
 
-    multi_homogeneous           strict layout: supervisor holds no data tools
-    multi_orchestrator_writes   supervisor holds the write tools
-    multi_fanout                strict, but each lookup goes to its own fresh
-                                worker, one entity per worker
-
-Both call _solve() with a different layout; everything else is identical, so
-a difference in results is attributable to the layout. Roles, prompts and the
-tool partition all come from multi_common and are shared with the OpenAI SDK
-implementation.
-
-Shape of an episode:
-
-    outer loop (identical to single-agent):
-        supervisor.invoke() runs until it produces plain text
-            the supervisor's tools are the two delegation tools (plus
-            escalate/think); each delegation tool call runs a full worker
-            episode via _run_worker and returns its report as a tool result
-        supervisor's plain text -> session.respond() -> user reply
-        repeat until the user stops or the turn cap is hit
-
-There is deliberately no hand-written supervisor loop: create_agent's own
-loop ("keep going until a message has no tool calls") is exactly that loop,
-and reusing it keeps this architecture comparable to the single-agent
-baseline, which is built from the same primitive.
-
-All roles use the same model in the homogeneous variant, but each role has
-its own ServingMeter, so cost per role is logged separately.
+The supervisor is a create_agent loop, the same primitive as the single agent,
+whose tools are the delegation tools. Each delegation runs a full worker episode
+(_run_worker) and returns the worker's report as the tool result; the
+supervisor's final text goes to the customer through session.respond(). Roles,
+prompts and the tool partition come from multi_common and are shared with the
+Agents SDK version. Every role has its own ServingMeter, so cost is logged per
+role.
 """
 
 from __future__ import annotations
@@ -88,14 +69,9 @@ def _make_llm(cfg: RunConfig, role: str, meters: dict[str, ServingMeter]):
 class ToolCallBudget:
     """Domain tool calls left in the current fan-out task.
 
-    The step limit counts model turns, not tool calls, and one turn can issue
-    several calls in parallel: in the first smoke run a single task made 5
-    get_order_details calls in one turn and the worker reached 91k tokens.
-    This counts the calls themselves. think/calculate are free -- they read
-    nothing and are never padded.
-
-    Locked because LangGraph's tool node runs one turn's parallel calls in
-    threads.
+    The step limit counts model turns, and one turn can issue several tool calls
+    in parallel, so this counts the calls themselves; think and calculate are
+    free. Locked because LangGraph runs one turn's parallel calls in threads.
     """
 
     def __init__(self, limit: int):
@@ -281,12 +257,10 @@ def _make_fanout_lookup_tool(lookup_agent, session: TauSession,
                              nudge_empty: bool = False) -> StructuredTool:
     """call_lookup_agents: run each task in its own stateless lookup worker.
 
-    Tasks run one after another, not in threads: TauSession is not
-    thread-safe, and sequential runs keep each delegation's start/end entries
-    adjacent in the trajectory, which the communication metrics rely on. Each
-    task is a full delegation (logged, counted against the cap) with a fresh
-    message list and a fresh tool-call budget, so no worker context ever
-    holds more than FANOUT_WORKER_STEPS reads.
+    Tasks run one after another, which keeps each delegation's start and end
+    entries adjacent in the trajectory. Each task is a full delegation (logged
+    and counted against the cap) with a fresh message list and a fresh tool-call
+    budget, so no worker holds more than FANOUT_WORKER_STEPS reads.
     """
 
     def _one(task: str) -> str:
@@ -346,46 +320,39 @@ def _make_supervisor_agent(session: TauSession, cfg: RunConfig,
 @register("langgraph", "multi_homogeneous")
 def solve_strict(session: TauSession, cfg: RunConfig,
                  meters: dict[str, ServingMeter]) -> None:
-    """Arm A: supervisor holds no data tools at all."""
+    """The Supervisor arm: the supervisor holds no data tools."""
     _solve(session, cfg, meters, STRICT)
 
 
 @register("langgraph", "multi_orchestrator_writes")
 def solve_orchestrator_writes(session: TauSession, cfg: RunConfig,
                               meters: dict[str, ServingMeter]) -> None:
-    """Arm C: supervisor holds the write tools and commits ids from its own
-    context; the lookup worker still absorbs the verbose read traffic."""
+    """The supervisor holds the write tools; the lookup worker still takes
+    the read traffic."""
     _solve(session, cfg, meters, ORCHESTRATOR_WRITES)
 
 
 @register("langgraph", "multi_transaction_reads")
 def solve_transaction_reads(session: TauSession, cfg: RunConfig,
                             meters: dict[str, ServingMeter]) -> None:
-    """Arm D: as strict, but the transaction worker also holds the read tools,
-    so it can satisfy the policy's read-before-write requirement itself."""
+    """As strict, but the transaction worker also holds every read tool."""
     _solve(session, cfg, meters, TRANSACTION_READS)
 
 
 @register("langgraph", "multi_transaction_verify")
 def solve_transaction_verify(session: TauSession, cfg: RunConfig,
                              meters: dict[str, ServingMeter]) -> None:
-    """Arm: transaction worker holds only the reads that verify its own
-    preconditions -- get_* on the entities it mutates, plus calculate."""
+    """As strict, but the transaction worker holds the reads that check what
+    it changes (VERIFY_TOOLS)."""
     _solve(session, cfg, meters, TRANSACTION_VERIFY)
 
 
 @register("langgraph", "multi_fanout")
 def solve_fanout(session: TauSession, cfg: RunConfig,
                  meters: dict[str, ServingMeter]) -> None:
-    """Strict layout, but lookups fan out: one entity per fresh worker.
-
-    Tests the load-spreading hypothesis directly. Under multi_homogeneous one
-    lookup delegation reads a user and all their orders, so the lookup worker
-    carries nearly the single agent's load. Here no context -- leader or
-    worker -- holds more than one entity's reads. Everything else (roles,
-    policy slices, protocol, transaction worker) is identical to
-    multi_homogeneous, so a difference between the two is the fan-out.
-    """
+    """The Fan-out arm: the strict layout, but every looked-up entity gets
+    its own fresh lookup worker, so no context holds more than one entity's
+    reads. Everything else is identical to multi_homogeneous."""
     # see FANOUT_DELEGATION_FACTOR in limits.py
     session.max_delegations = cfg.max_delegations * FANOUT_DELEGATION_FACTOR
     _solve(session, cfg, meters, STRICT, fanout=True)
@@ -402,11 +369,8 @@ def _solve(session: TauSession, cfg: RunConfig,
     groups = partition_tools(session.tools_info)
     # built per episode, so memory never leaks between tasks
     memory = memory if memory is not None else WorkerMemory(MEMORY_NONE)
-    # the fan-out cap is the tool-call budget. The model-turn limit stays at
-    # the base arm's: a worker needs spare turns after its last real call --
-    # for think, or to be refused one call past the budget -- and a turn
-    # limit sized to the budget (2*2+1 steps) aborted those tasks with no
-    # report at all (first full-run episode, test task 2).
+    # Fan-out caps the tool calls per task (the budget). The worker's turn limit
+    # stays at the base arm's: it needs spare turns to report after its last call.
     budget = ToolCallBudget(FANOUT_WORKER_STEPS) if fanout else None
     worker_agents = {
         role: _make_worker_agent(

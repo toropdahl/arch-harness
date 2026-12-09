@@ -1,46 +1,15 @@
 #!/usr/bin/env bash
-# Context-load experiment on the GPU box (qwen3.5-397b on vLLM).
-# Plan: notes/2026-10-25-context-load-plan.md. Config: configs/vllm_load.yaml.
+# Phases of the exploratory context-load experiment (qwen3.5-397b on vLLM).
 #
-#   bash shell_scripts/run_load_gpu.sh l2            # 3 arms @ 8000 tokens (decisive, ~11h)
-#   bash shell_scripts/run_load_gpu.sh smoke-fanout  # 2 tasks, multi_fanout @ 8000 (~15 min)
-#   bash shell_scripts/run_load_gpu.sh fanout        # multi_fanout @ 8000 (~5h; pairs with l2)
-#   bash shell_scripts/run_load_gpu.sh l3            # single + multi + fanout @ 16000 (~18h)
-#   bash shell_scripts/run_load_gpu.sh fanout-l0     # multi_fanout @ 0 (~3h; fanout DiD baseline)
-#   bash shell_scripts/run_load_gpu.sh l0            # single_compact @ 0 (~1.5h)
-#   bash shell_scripts/run_load_gpu.sh l1            # 3 arms @ 2000 tokens (~8h)
-#   bash shell_scripts/run_load_gpu.sh l0-baselines  # re-run single + multi @ 0 (~4.7h, optional)
-#   bash shell_scripts/run_load_gpu.sh smoke         # 2 tasks x 3 arms @ 8000 (~20 min)
-#   bash shell_scripts/run_load_gpu.sh smoke-handoff # 2 tasks, multi_handoff @ 8000
-#   bash shell_scripts/run_load_gpu.sh handoff-all   # multi_handoff @ 0, 8000, 16000
+#   bash shell_scripts/run_load_gpu.sh l2             # three arms at 8000 tokens
+#   bash shell_scripts/run_load_gpu.sh --shutdown --until=09:50 l2 l3
 #
-# Several phases run one after another:  run_load_gpu.sh l2 l3
-# --shutdown stops the vLLM container when the script exits -- after the last
-# phase, or earlier if a phase fails or is interrupted -- so the GPUs are not
-# held when nobody is around:  run_load_gpu.sh --shutdown l2 l3
-# --until=HH:MM stops at that clock time (the next one, if it has passed today):
-# the running sweep gets SIGINT, as from Ctrl-C, remaining phases are skipped,
-# and with --shutdown vLLM is then stopped. Episodes in flight are lost and
-# re-run on resume. Splits a long schedule over several nights:
-#   run_load_gpu.sh --shutdown --until=09:50 fanout l3   # night 1
-#   run_load_gpu.sh --shutdown --until=09:50 l3          # night 2 resumes
-#
-# Every phase resumes: tasks already in an arm's episodes.jsonl are skipped, so
-# a stopped run restarts where it was (episodes in flight when it stopped are
-# re-run). A finished arm is skipped entirely.
-#
-# Long phases: run inside tmux so an ssh drop does not kill them:
-#   tmux new -s load                                # then, inside it:
-#   bash shell_scripts/run_load_gpu.sh --shutdown l2
-#   detach: Ctrl-b d    reattach: tmux attach -t load
-# Output is also tee'd to logs/gpu_load_<phase>_<time>.log.
-#
-# Do not git pull while this is running: bash reads the script as it runs, so
-# changing it underneath a live run can execute garbage.
-#
-# Every run is named load_test_langgraph_<arm>[_pad<N>], so nothing appends to
-# an existing results dir. Copy results/load_*/ back afterwards -- the
-# episodes.jsonl files, not just the logs.
+# Phases: smoke, l0, l1, l2, l3, l0-baselines, fanout, fanout-l0, smoke-fanout,
+# smoke-handoff, handoff-all; several run one after another. --shutdown stops the
+# vLLM container when the script exits, and --until=HH:MM stops at that time.
+# Every phase resumes where it stopped. Output is also written to
+# logs/gpu_load_<phase>_<time>.log. Run it inside tmux, and do not git pull while
+# it runs.
 set -euo pipefail
 
 VLLM_CONTAINER="${VLLM_CONTAINER:-vllm}"   # vLLM runs in Docker on vs-c1
@@ -61,7 +30,7 @@ cd "$(dirname "$0")/.."
 CONFIG="${CONFIG:-configs/vllm_load.yaml}"
 PREFIX_TAG="${PREFIX_TAG:-}"
 
-usage() { sed -n '2,43p' "$0"; exit 2; }
+usage() { sed -n '2,/^[^#]/{/^#/p;}' "$0"; exit 2; }
 [ ${#PHASES[@]} -gt 0 ] || usage
 
 # phase -> ARMS LEVELS EXTRA PREFIX; validated up front so a typo in the last

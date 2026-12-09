@@ -1,18 +1,10 @@
 #!/usr/bin/env python3
-"""Figures for the handoff arm against the trial-1 arms on the same tasks
-(notes/2026-11-04-handoff-arm.md).
+"""Figures for the exploratory handoff runs against the other arms (before the thesis).
 
-    python scripts/tools/plot_handoff.py results/small_load_test_*  \
-        --out notes/figures/handoff-qwen
+    python scripts/tools/plot_handoff.py results/<run> ... --out <folder>
 
-Each argument is a results/<run>/ directory holding config.yaml and
-episodes.jsonl; all runs must share one padding level. An arm is
-(framework, architecture), read from the config snapshot. Writes:
-
-  handoff_success.svg   success per arm with 95% Wilson interval
-  handoff_paired.svg    tasks solved by only one side, handoff vs each arm,
-                        with the exact McNemar p
-  handoff_tokens.svg    mean prompt and completion tokens per episode
+Success per arm, the tasks solved by only one side (exact McNemar) and tokens
+per episode.
 """
 from __future__ import annotations
 

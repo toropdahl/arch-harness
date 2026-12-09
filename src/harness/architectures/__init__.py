@@ -1,11 +1,8 @@
-"""Architecture registry.
+"""Architecture registry: (framework, architecture) -> solve function.
 
-An architecture is a callable that plays one full episode against a
-TauSession and returns nothing (the session records everything). It gets
-its LLM access exclusively through metered clients so all token/latency
-measurement stays at the serving layer.
-
-Registry key: (framework, architecture) -> solve function.
+A solve function plays one full episode against a TauSession. It reaches the
+model only through metered clients, so all measurement happens at the serving
+layer.
 """
 
 from __future__ import annotations

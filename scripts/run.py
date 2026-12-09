@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Run one arm of one experiment.
 
-    python scripts/run.py configs/retail_dev.yaml \
-        --framework langgraph --architecture multi_homogeneous --trials 3
+    python scripts/run.py configs/thesis_retail.yaml \
+        --framework langgraph --architecture multi_handoff --pad-tokens 8000
 
-The config carries the environment, task set and model endpoints; the arm is
-chosen on the command line, so one config covers every arm. run_name defaults
-to <task_split>_<framework>_<architecture> unless given (airline:
-airline_<task_split>_..., so it never shares a results dir with retail).
+The config fixes the environment, tasks and model endpoints; the arm, framework,
+padding level and reasoning mode come from the command line. Results go to
+results/<run_name>/, named from the split, framework, arm and padding level
+unless --run-name is given.
 """
 import argparse
 import dataclasses
@@ -84,12 +84,8 @@ def build_parser() -> argparse.ArgumentParser:
 def preflight_models(cfg) -> None:
     """Check each endpoint actually serves the model the config names.
 
-    A wrong model name returns an instant 404 that every episode converts into
-    agent_error with zero LLM calls -- which looks like a code fault, not a
-    typo. Cheap to check once; expensive to discover three episodes in.
-
-    Advisory only when the endpoint cannot be listed: some gateways do not
-    expose /v1/models, and that is not a reason to refuse to run.
+    A wrong model name would turn every episode into an agent_error with no
+    model calls. Advisory only when the endpoint cannot list its models.
     """
     import httpx
 

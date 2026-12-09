@@ -1,19 +1,10 @@
 #!/usr/bin/env python3
-"""pgfplots figures for the report and supervisor meetings, from the
-context-load runs on both Qwen models.
+"""pgfplots figures from the exploratory context-load runs (before the thesis runs).
 
-    python scripts/tools/report_figures.py --out report/figures
+    python scripts/tools/report_figures.py --out <folder>
 
-Reads results/<run>/ by name (episodes.jsonl), skips runs that do not exist
-yet, so rerunning after a new night fills the gaps. Writes one tikzpicture per
-figure (\\input it inside a figure environment; needs pgfplots and xcolor) and
-preview.tex, a standalone document with every figure and a suggested caption.
-Compile the preview with:  tectonic report/figures/preview.tex
-
-Small model (qwen3.5-35b-a3b), trial 1 unless noted:
-  small_load_test_langgraph_<arch>[_pad<N>], trials 2-3 small_t<k>_load_...
-Large model (qwen3.5-397b): l0_397b_langgraph_<arch> at 0,
-  load_test_langgraph_<arch>_pad<N> above.
+Reads the runs by name and skips those that do not exist; writes one
+tikzpicture per figure and a preview.tex with every figure.
 """
 from __future__ import annotations
 
@@ -53,8 +44,8 @@ def run_dir(model: str, arch: str, level: int, trial: int = 1) -> Path:
     if model == "small":
         prefix = "small_load_test" if trial == 1 else f"small_t{trial}_load_test"
         return RESULTS / f"{prefix}_langgraph_{arch}{f'_pad{level}' if level else ''}"
-    # level 0: the Oct 25 post-fix runs (notes/2026-10-28-context-load-qwen-l2.md),
-    # extracted by run_id from the box's appended test_langgraph_<arch> dirs
+    # level 0: the post-fix runs of 25 October, taken by run_id from the
+    # appended test_langgraph_<arch> folders
     return RESULTS / (f"load_test_langgraph_{arch}_pad{level}" if level
                       else f"l0_397b_langgraph_{arch}")
 

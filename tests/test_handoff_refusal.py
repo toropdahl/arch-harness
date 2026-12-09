@@ -1,29 +1,16 @@
 #!/usr/bin/env python3
-"""Offline test of the rules that stop the two handoff agents passing the
-conversation back and forth (notes/2026-11-04-handoff-arm.md, deviation 5),
-in both frameworks. No API keys: the scripted mock model of mock_openai.
+"""The rules that stop the two handoff agents passing the conversation back and forth.
 
-    bounce   the action agent tries to hand straight back after receiving
-             the conversation. Refused (one handoff per customer message),
-             it reads the refusal as a tool result in its own context,
-             replies itself, and the episode still ends at reward 1.0 with
-             one handoff and one refusal in the log
-    cap      with max_delegations=1 the first handoff uses the cap; the next
-             one is refused with the cap message and the episode goes on
-    runaway  an agent that calls its handoff tool again after every refusal
-             is stopped by the per-turn call budget (LangGraph:
-             GraphRecursionError, SDK: MaxTurnsExceeded; the episode is an
-             agent_error), not by the episode clock and not by the script
-             running out
+Offline, in both frameworks:
 
-Until 7 Nov 2026 the SDK crashed instead of refusing: its handoff tool is
-hidden while a rule applies, and a call to it raised ModelBehaviorError
-("Tool transfer_to_triage_agent not found in agent action_agent"), 3 of 345
-GPU-simulator episodes. And LangGraph re-invoked a refused agent with a fresh
-budget every time, so a runaway was bounded by the episode clock alone.
+    bounce   the action agent hands straight back; it is refused (one handoff
+             per customer message), replies itself, and the episode still
+             reaches reward 1.0
+    cap      with max_delegations=1 the second handoff gets the cap message
+    runaway  an agent that keeps calling its handoff tool is stopped by the
+             per-turn call budget, not by the episode clock
 
-Run:  python tests/test_handoff_refusal.py
-      python tests/test_handoff_refusal.py --framework langgraph
+Run:  python tests/test_handoff_refusal.py [--framework langgraph]
 """
 
 from __future__ import annotations

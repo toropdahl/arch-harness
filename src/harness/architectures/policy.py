@@ -1,13 +1,9 @@
 """Slicing the tau-bench domain policy per role.
 
-The wiki is written in second person to the ONE agent talking to the customer.
-Handed verbatim to a worker it produced a deadlock: the transaction agent read
-"you have to authenticate the user identity" and demanded an email address from
-the supervisor, using tools it does not have.
-
-The policy text itself is benchmark content and is never rewritten here --
-altering domain facts would invalidate the comparison. Only the selection of
-sections changes; prompts.WORKER_ROLE_FRAME explains how to read what remains.
+The policy is written to the one agent that talks to the customer; handed to a
+worker verbatim, it made the worker demand a customer authentication it could not
+perform. Only the selection of sections changes per role; the text itself is
+benchmark content and is never rewritten.
 """
 
 from __future__ import annotations

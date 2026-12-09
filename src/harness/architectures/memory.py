@@ -1,14 +1,8 @@
 """What a worker carries from one delegation into the next.
 
-Orthogonal to the tool layout. Statelessness was never itself a failure mode in
-the traces -- workers reported accurately and refused to invent values, while
-the supervisor sent them bad instructions -- so memory is a frontier axis
-rather than a fix, and the interesting question is what it costs.
-
-It trades against the architecture's cost rationale: multi-agent is meant to
-keep the supervisor's context lean by letting workers absorb verbose tool
-output, and a worker that re-sends its own transcript gives part of that back.
-MEMORY_DIGEST exists to separate continuity from transcript bulk.
+The thesis arms use MEMORY_NONE (stateless workers). MEMORY_DIGEST and
+MEMORY_FULL, from the exploratory phase, trade some of the supervisor's lean
+context, the reason for delegating, for continuity between delegations.
 """
 
 from __future__ import annotations
@@ -16,31 +10,15 @@ from __future__ import annotations
 import json
 
 
-# --- tool layouts -----------------------------------------------------------
-# Where write authority sits. One axis, two settled points; the arms differ
-# only by this value, so a result difference is attributable to it.
-# --- worker memory ----------------------------------------------------------
-# Orthogonal to the tool layout: does a worker remember its earlier delegations
-# within one episode? Statelessness was never a failure mode in the traces --
-# the workers behaved correctly and the supervisor sent them bad instructions --
-# so this is a frontier axis rather than a fix. It trades the architecture's
-# cost rationale: multi-agent is meant to keep the supervisor's context lean by
-# letting workers absorb verbose tool output, and a worker that re-sends its own
-# history every delegation gives part of that back.
-MEMORY_NONE = "none"      # fresh one-message list every delegation (default)
-
-
+# Worker memory: does a worker remember its earlier delegations in the episode?
+MEMORY_NONE = "none"      # a fresh one-message list every delegation (default)
 MEMORY_FULL = "full"      # the worker's entire transcript, tool output included
-
-
 MEMORY_DIGEST = "digest"  # only its own instructions and reports, no tool output
-
-
 MEMORY_MODES = (MEMORY_NONE, MEMORY_FULL, MEMORY_DIGEST)
 
-# Characters of retained history a worker may carry. MEMORY_FULL had no ceiling
-# at all: one observed episode accumulated 4.59M prompt tokens. Oldest entries
-# are evicted first; the attempt ledger is compact and never evicted.
+# Characters of history a worker may retain, oldest evicted first. A safety
+# ceiling: without it, full memory once reached 4.59M prompt tokens in a single
+# episode. The attempt ledger is compact and never evicted.
 HISTORY_CHAR_BUDGET = 24_000
 
 # Tool calls listed in the attempt ledger, most recent first.
@@ -117,17 +95,11 @@ class WorkerMemory:
 
 def attempt_ledger(trajectory: list[dict], role: str,
                    max_entries: int = LEDGER_MAX_ENTRIES) -> str | None:
-    """What this worker has already tried in this episode, and how it went.
+    """What this worker has already tried in this episode and how each call
+    turned out, with identical calls collapsed into a count.
 
-    Derived from the session trajectory rather than tracked separately: tool
-    calls recorded between a delegation_start and its delegation_end belong to
-    that delegation's worker, so the data already exists.
-
-    This targets the dominant observed pathology, which no amount of
-    conversational memory addressed: one episode made 1050 identical failing
-    tool calls across 73 delegations -- roughly MAX_WORKER_STEPS per delegation,
-    every time. Identical calls are collapsed with a count so a worker is told
-    plainly that it has already tried this and what happened.
+    Built from the session trajectory: the tool calls between a delegation_start
+    and its delegation_end belong to that delegation's worker.
     """
     attempts: dict[tuple[str, str], list] = {}
     order: list[tuple[str, str]] = []
@@ -167,13 +139,8 @@ def attempt_ledger(trajectory: list[dict], role: str,
 
 
 class LedgerMemory(WorkerMemory):
-    """Conversation memory plus a ledger of attempted tool calls.
-
-    The conversation half carries continuity; the ledger half carries what was
-    tried and what failed. The measured runaway came from repeating failed
-    calls, not from forgetting the conversation, so the ledger is the part
-    expected to matter.
-    """
+    """Conversation memory plus the attempt ledger, which tells the worker
+    what it has already tried and what failed."""
 
     def preamble(self, role: str, session) -> str | None:
         return attempt_ledger(getattr(session, "trajectory", []), role)

@@ -1,18 +1,9 @@
-"""Verify the multi-agent tool partition against the live tau-bench envs.
+"""Check the multi-agent tool partition against the live tau-bench environments.
 
-Two kinds of check:
+    python scripts/tools/check_partition.py
 
-  structural  every tool in the domain is assigned to exactly one group
-              (insurance: a future tau-bench with new tool names fails
-              loudly here instead of silently misfiling a tool)
-  placement   the tools whose group placement is a *design decision* land
-              where the design says. Structural checks alone would not
-              catch a misfiled tool, only a dropped one.
-
-Needs no API key and costs nothing: user_strategy="human" means no LLM
-user simulator is constructed.
-
-Run:  python scripts/tools/check_partition.py
+Every tool must be in exactly one group, and the tools whose placement is a
+design decision must be where the design puts them. Needs no API key.
 """
 
 import sys

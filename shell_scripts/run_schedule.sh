@@ -1,24 +1,16 @@
 #!/usr/bin/env bash
-# Run one plan over several time windows, e.g. a week of nights, from a
-# single command. In each window it calls shell_scripts/run_night.sh, which
-# starts vLLM, resumes the plan and stops vLLM at the window's end; between
-# windows it sleeps with the GPUs free. It stops as soon as the plan is
-# complete.
+# Run one plan over several time windows (e.g. a week of nights) from one command.
 #
 #   bash shell_scripts/run_schedule.sh shell_scripts/plans/thesis.txt \
 #     --step-max=240 \
 #     --window="now|2026-11-13 09:00" \
-#     --window="2026-11-13 22:00|2026-11-16 09:00" \
-#     --window="2026-11-16 22:00|2026-11-17 09:00"
+#     --window="2026-11-13 22:00|2026-11-16 09:00"
 #
-# A window is "START|END", each anything `date -d` reads ("now" for START).
-# Windows whose END has passed are skipped. --step-max and other options
-# after the plan are passed to run_night.sh. Run it inside tmux:
-#   tmux new -s thesis      (detach: Ctrl-b d; back: tmux attach -t thesis)
-#
-# Stops early when run_night.sh reports the plan complete (exit 0) or a step
-# failed for a reason a later window would not fix (exit other than 3, which
-# is "stopped at the deadline", or 75, "vLLM or the simulator stayed down").
+# In each window it calls shell_scripts/run_night.sh; between windows it sleeps
+# with the GPUs free. A window is "START|END" (anything `date -d` reads; "now" for
+# START), and windows that have ended are skipped. Options after the plan are
+# passed to run_night.sh. It stops when the plan is complete, or when a step fails
+# for a reason a later window would not fix. Run it inside tmux.
 set -euo pipefail
 # The whole script is one function, read in full before it runs, so a git
 # pull that changes this file cannot affect a copy that is running.
@@ -34,7 +26,7 @@ for a in "$@"; do
     *) PLAN="$a" ;;
   esac
 done
-[ -n "$PLAN" ] && [ "${#windows[@]}" -gt 0 ] || { sed -n '2,22p' "$0"; exit 2; }
+[ -n "$PLAN" ] && [ "${#windows[@]}" -gt 0 ] || { sed -n '2,/^[^#]/{/^#/p;}' "$0"; exit 2; }
 [ -f "$PLAN" ] || { echo "no such plan file: $PLAN"; exit 2; }
 cd "$(dirname "$0")/.."
 

@@ -1,13 +1,8 @@
-"""End-to-end integration test with no API keys.
+"""End-to-end test of the single agent in both frameworks, offline.
 
-For each framework, a scripted mock model replays retail task 0's
-ground-truth actions through the real harness path:
-
-    runner -> solver -> framework agent -> tool shims -> env.step
-           -> session.respond -> user simulator (mock LLM) -> ###STOP###
-
-If the adapter preserves the env.step invariant correctly, tau-bench's
-database-hash reward must come out as exactly 1.0.
+A mock model replays retail task 0's reference actions through the real path
+(runner, solver, framework agent, tool shims, env.step, simulated user); if the
+adapter keeps every action going through env.step, the reward is exactly 1.0.
 
 Run:  python tests/test_e2e_mock.py
 """

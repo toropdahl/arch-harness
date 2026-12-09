@@ -1,17 +1,15 @@
 #!/usr/bin/env python3
-"""Offline test: infrastructure failures are never scored, and max_tokens
-reaches the model in both frameworks. No model, no API keys.
+"""Infrastructure failures are never scored, and max_tokens reaches the model.
 
-    server_errors   the agent's endpoint answers 500: the episodes go to
-                    episodes_infra.jsonl, not episodes.jsonl, and after
-                    runner.INFRA_ABORT_AFTER in a row the run stops with
-                    runner.INFRA_EXIT_CODE
-    resume          run.py --resume treats those tasks as not done
-    overflow        a 400 for a prompt over the context window is an outcome
-                    (context_overflow), scored in episodes.jsonl as before
-    sim_down        the simulator failing while the episode starts counts as
-                    infrastructure too
-    max_tokens      a config max_tokens is sent by LangGraph and by the SDK
+Offline:
+
+    server_errors   500s go to episodes_infra.jsonl, and the run stops after
+                    runner.INFRA_ABORT_AFTER in a row
+    resume          --resume treats those tasks as not done
+    overflow        a prompt over the context window is an outcome
+                    (context_overflow), scored as usual
+    sim_down        the simulator failing at episode start is infrastructure too
+    max_tokens      a configured max_tokens is sent by both frameworks
 
 Run:  python tests/test_infra_failures.py
 """

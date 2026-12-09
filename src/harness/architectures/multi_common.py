@@ -1,30 +1,10 @@
-"""Public surface for the multi-agent architectures.
+"""Everything the multi-agent solvers of both frameworks share, in one import.
 
-Everything both frameworks need, in one import, so the LangGraph and OpenAI SDK
-solvers provably share their roles, tool partition, policy slices, prompts and
-memory semantics. A difference in results therefore cannot come from any of
-those.
-
-The implementation lives in four focused modules:
-
-    roles.py    which agents exist, which tools each may call, tool layouts
-    policy.py   slicing the tau-bench domain policy per role
-    memory.py   what a worker carries from one delegation to the next
-    prompts.py  the text every agent sees, including the shared protocol
-
-Budgets and caps are in limits.py, re-exported through this module's package.
-
-The experiment axes, each a single switch:
-
-    layout   STRICT / ORCHESTRATOR_WRITES / TRANSACTION_READS /
-             TRANSACTION_VERIFY
-             -- what read access does the write-capable agent have?
-    memory   MEMORY_NONE / MEMORY_DIGEST / MEMORY_FULL
-             -- what does a worker remember between delegations?
-
-`scripts/tools/check_partition.py` verifies the partition against the live
-retail and airline environments; `scripts/tools/show_agents.py` prints what
-every agent sees under any (layout, memory) pair, offline.
+Roles and the tool partition (roles.py), policy slices (policy.py), worker
+memory (memory.py) and prompts (prompts.py) all come through here, so the
+LangGraph and Agents SDK solvers cannot differ in any of them.
+scripts/tools/check_partition.py checks the partition against the live
+environments; scripts/tools/show_agents.py prints what every agent sees.
 """
 
 from __future__ import annotations

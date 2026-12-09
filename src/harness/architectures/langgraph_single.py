@@ -1,15 +1,9 @@
-"""Single-agent baseline, LangGraph / LangChain 1.x.
+"""Single-agent baseline, LangGraph: the single and single_compact (Trimming) arms.
 
-Design: langchain's create_agent builds a LangGraph agent that runs until
-it produces a message with no tool calls; that final message is the
-agent's reply to the user. The outer loop feeds it through
-session.respond(), appends the simulated user's answer, and re-invokes the
-agent on the growing message history.
-
-Every tau-bench tool is exposed as a shim that routes through
-session.call_tool, preserving the env.step invariant. Each shim carries
-the exact tau-bench JSON schema (args_schema), so the model sees the same
-tool signatures in both frameworks.
+create_agent runs until it produces a message without tool calls; that message
+is the reply to the customer, sent through session.respond(). Every tau-bench
+tool is a shim over session.call_tool with the benchmark's exact JSON schema, so
+both frameworks show the model the same tool signatures.
 """
 
 from __future__ import annotations
@@ -39,20 +33,16 @@ _REASONING_KEY = "harness_reasoning"
 
 
 class ReasoningChatOpenAI(ChatOpenAI):
-    """ChatOpenAI that sends the model's thinking back with later requests.
+    """ChatOpenAI that sends the model's thinking back with later requests
+    (RunConfig.reasoning = "keep"), as the Agents SDK does by default.
 
-    ChatOpenAI reads only the reply from a response, so an agent built on it
-    never sees its own earlier thinking. The Agents SDK does send it back:
-    each assistant message in a later request carries the `reasoning` field
-    the server returned with it. This subclass does the same, so the two
-    frameworks can show the model the same history (RunConfig.reasoning).
-
-    The thinking is kept on the AIMessage (additional_kwargs) and put back on
-    that message's dict, under the field name it arrived in. What the model
-    then sees of it is the chat template's decision, as it is for the SDK.
+    The thinking is stored on the AIMessage and put back on that message's
+    request dict under the field name it arrived in; what the model then sees of
+    it is up to the chat template, as with the SDK.
     """
 
     def _create_chat_result(self, response, generation_info=None):
+        # keep the thinking that ChatOpenAI would otherwise discard
         result = super()._create_chat_result(response, generation_info)
         raw = (response if isinstance(response, dict)
                else response.model_dump(
@@ -68,6 +58,7 @@ class ReasoningChatOpenAI(ChatOpenAI):
         return result
 
     def _get_request_payload(self, input_, *, stop=None, **kwargs):
+        # put each assistant message's thinking back on its request dict
         payload = super()._get_request_payload(input_, stop=stop, **kwargs)
         messages = self._convert_input(input_).to_messages()
         dicts = payload.get("messages")
@@ -143,11 +134,9 @@ def final_text(messages: list) -> str:
     return content if isinstance(content, str) else json.dumps(content)
 
 
-# RunConfig.nudge_empty. With thinking on and dropped from the history, the
-# model sometimes thinks and then writes nothing: 16-32% of lookup reports and
-# about 3% of customer replies in the LangGraph thesis cells were the empty
-# string, against none in any SDK cell. Running the same request again would
-# give the same answer at temperature 0, so the agent is told what happened.
+# RunConfig.nudge_empty. With its thinking dropped from the history, the model
+# sometimes thinks and then writes nothing. At temperature 0 a plain retry would
+# repeat that, so the agent is told what happened.
 EMPTY_NUDGE = ("[Your last message was empty, so nothing was sent. Write "
                "your reply now.]")
 MAX_EMPTY_NUDGES = 2
@@ -181,22 +170,13 @@ def solve(session: TauSession, cfg: RunConfig,
     _solve(session, cfg, meters)
 
 
-# single_compact: the attribution control of the context-load experiment
-# (notes/2026-10-25-context-load-plan.md, H3). If multi-agent beats single
-# under load because the supervisor's context stays small, a single agent that
-# keeps its OWN context small should recover the same benefit -- in which case
-# the benefit is context management, not multiple agents.
-#
-# Mechanism: LangChain's ClearToolUsesEdit replaces the content of older tool
-# results with a placeholder once the prompt passes COMPACT_TRIGGER_TOKENS,
-# keeping the COMPACT_KEEP most recent intact. It edits the request sent to
-# the model, costs no extra LLM call, and the agent may simply re-call a tool
-# whose output was cleared.
-#
-# The trigger sits above the largest leader context ever observed at L0
-# (10.4k tokens, gpt-4o-mini single; 8.6k qwen supervisor), so at L0 this arm
-# is behaviourally identical to `single` and only engages under load. Set by
-# rule from the L0 distribution, not tuned on success.
+# single_compact (Trimming): the single agent with context management, the
+# fair single-agent baseline under context load. Once the prompt passes
+# COMPACT_TRIGGER_TOKENS, LangChain's ClearToolUsesEdit replaces the content of
+# older tool results with a placeholder, keeping the COMPACT_KEEP most recent.
+# It edits the request, costs no extra model call, and the agent can call a
+# cleared tool again. The trigger lies above the largest leader context seen
+# without padding, so without padding this arm behaves exactly like single.
 COMPACT_TRIGGER_TOKENS = 12_000
 COMPACT_KEEP = 3
 
@@ -216,6 +196,7 @@ def solve_compact(session: TauSession, cfg: RunConfig,
 
 def _solve(session: TauSession, cfg: RunConfig,
            meters: dict[str, ServingMeter], middleware=()) -> None:
+    """The customer loop shared by single and single_compact."""
     llm = make_metered_llm(cfg.models["agent"], meters["agent"],
                            cfg.reasoning)
     agent = create_agent(
@@ -226,6 +207,8 @@ def _solve(session: TauSession, cfg: RunConfig,
     )
 
     messages: list = [HumanMessage(content=session.initial_observation)]
+    # one customer turn per iteration: the agent works until it replies, the
+    # reply goes to the simulated user, and the user's answer is appended
     while not session.done:
         messages, reply = invoke_for_text(
             agent, messages, session, "agent", cfg.nudge_empty,

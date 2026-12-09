@@ -1,16 +1,10 @@
 #!/usr/bin/env python3
-"""Cost-quality frontier across runs: a text table and a dependency-free SVG.
+"""Cost-quality frontier across runs, as a text table and an SVG (exploratory).
 
-Reads one or more results/<run_name>/ directories, groups episodes by run_id
-(so two executions of the same config are never blended), and reports success
-rate with a task-clustered bootstrap interval against cost per episode.
+    python scripts/tools/frontier.py [results/<run> ...] [--out frontier.svg]
 
-    python scripts/tools/frontier.py                      # every run found
-    python scripts/tools/frontier.py results/dev_*        # a subset
-    python scripts/tools/frontier.py --out notes/frontier.svg
-
-Warns when n_episodes != n_tasks x n_trials, which means a directory holds
-episodes from more than one execution without run_id to separate them.
+Success with a task-clustered bootstrap interval against cost per episode,
+grouped by run_id so two executions of one config are never blended.
 """
 
 from __future__ import annotations

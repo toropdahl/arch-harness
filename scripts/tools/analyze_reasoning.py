@@ -1,25 +1,12 @@
 #!/usr/bin/env python3
-"""The reasoning ablation (notes/2026-11-17-reasoning-ablation.md): the
-reason_* runs next to the thesis cells they are compared with.
+"""The reasoning ablation: the reason_* runs next to the thesis cells they extend.
 
     python scripts/tools/analyze_reasoning.py
-    python scripts/tools/analyze_reasoning.py --prefix reason_smoke_
 
-Reads results/<prefix>t<k>_test_<framework>_<arch>[_pad<N>][_rkeep|_rdrop]
-[_nudge]/episodes.jsonl and, for the same arms and padding levels,
-results/thesis_t<k>_... (reasoning "default": dropped under LangGraph, kept
-under the SDK). A resumed run is read as its latest episode per task.
-
-Per cell: success by trial and pooled over tasks, with a 95% interval from a
-bootstrap over tasks; closing messages with no text (worker reports, replies
-to the customer) and nudges; wrongful-looking escalations; delegations; and
-`replay`, the share of an agent's consecutive calls whose prompt grew by at
-least the previous completion -- high when the thinking is sent back, lower
-when it is not, so it shows whether the switch took.
-
-Then, per arm and padding level, kept minus dropped within each framework
-(per-task means, paired by task), and the supervisor-minus-single gap in each
-of the four framework x reasoning cells.
+Per cell: success by trial and pooled over tasks (bootstrap interval over
+tasks), empty closing messages and nudges, escalations, delegations, and how
+often the thinking was sent back. Then, per arm and padding level, reasoning
+kept minus dropped within each framework, paired by task.
 """
 
 from __future__ import annotations

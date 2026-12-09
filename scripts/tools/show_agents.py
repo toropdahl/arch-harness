@@ -1,15 +1,10 @@
 #!/usr/bin/env python3
-"""Show exactly what every agent in a multi-agent arm sees. No API calls.
+"""Show what every agent of a multi-agent arm sees. No API calls.
 
-Prints, per role: its tools, the size and slice of domain policy it receives,
-and whether that policy still contains instructions it cannot follow. Then
-runs one mock delegation through the real delegation shim with a stub model,
-so the hand-off path is exercised without a network.
+    python scripts/tools/show_agents.py [--layout orchestrator_writes] [--env airline]
 
-Usage:
-    python scripts/tools/show_agents.py                      # both layouts
-    python scripts/tools/show_agents.py --layout orchestrator_writes
-    python scripts/tools/show_agents.py --env airline --full-prompt supervisor
+Per role: its tools, the slice of the policy it receives and its prompt; then one
+mock delegation runs through the real delegation path.
 """
 
 from __future__ import annotations

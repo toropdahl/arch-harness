@@ -1,15 +1,14 @@
 """The reasoning switch and the empty-message nudge, offline.
 
-A mock server that answers like vLLM with thinking on (every agent message
-carries a `reasoning` field) and records every request, so the test can read
-what each framework sent back:
+A mock server answers like vLLM with thinking on and records every request, so
+the test can check what each framework sends back:
 
     reasoning   langgraph          openai_sdk
-    default     not sent back      sent back      (each framework's own)
+    default     not sent back      sent back
     keep        sent back          sent back
     drop        not sent back      not sent back
 
-and, for nudge_empty, that a closing message with no text is answered with
+and that, with nudge_empty, an empty closing message is answered with
 EMPTY_NUDGE and never reaches the customer.
 
 Run:  python tests/test_reasoning.py
