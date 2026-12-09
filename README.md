@@ -250,5 +250,8 @@ quickstart.sh        the quick start with your own OpenAI key
 
 ## License
 
-No license is granted: all rights reserved. The code is published so that the
-results of the thesis can be inspected.
+No license is granted for the code: all rights reserved. It is published so that
+the results of the thesis can be inspected. The episodes in `data/` contain
+records from [τ-bench](https://github.com/sierra-research/tau-bench)'s databases
+and task instructions, © 2024 Sierra, used under the MIT License
+(`data/TAU_BENCH_LICENSE`).
