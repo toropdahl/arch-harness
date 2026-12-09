@@ -87,15 +87,28 @@ apart in `episodes_infra.jsonl`, never scored, and rerun by `--resume`.
 
 | runs | plan | harness commit |
 |---|---|---|
-| the thesis run plan (69 runs, `thesis_t*`) | `shell_scripts/plans/thesis.txt` | `c064278` (first night), `8c5eace` (the rest) |
-| the reasoning ablation (`reason_t*`) | `shell_scripts/plans/reasoning.txt` | `c22c4ae` |
-| the heterogeneous cell, 9B workers (`probe9b_*`) | `configs/probe_hetero_9b.yaml`, see below | `c22c4ae` |
+| the thesis run plan (69 runs, `thesis_t*`) | `shell_scripts/plans/thesis.txt` | `38cee38` (first night), `2885c52` (the rest) |
+| the reasoning ablation (`reason_t*`) | `shell_scripts/plans/reasoning.txt` | `a9de2f1` |
+| the heterogeneous cell, 9B workers (`probe9b_*`) | `configs/probe_hetero_9b.yaml`, see below | `a9de2f1` |
 
-`c22c4ae` adds the reasoning switch (`--reasoning`) to the harness of the plan.
-The harness in this repository behaves exactly as at `c22c4ae`. The later
+`a9de2f1` adds the reasoning switch (`--reasoning`) and the empty-message nudge
+(`--nudge-empty`) to the harness of the plan; with both at their defaults it
+behaves as in the plan. The harness in this repository behaves exactly as at
+`a9de2f1`. The later
 changes add the analysis scripts and this README, pin τ-bench to commit
 `59a200c` (the one every run used), shorten comments and docstrings, and let
 three shell scripts print their usage text whatever its length.
+
+Each run records the harness commit that ran it in its `config.yaml`. Before
+publication one commit message in this history was edited, which gave every
+later commit a new hash; no file changed. The hashes recorded in the run logs,
+and cited in the thesis, map to this repository as follows:
+
+| recorded | here |
+|---|---|
+| `c064278` | `38cee38` |
+| `8c5eace` | `2885c52` |
+| `c22c4ae` | `a9de2f1` |
 
 A plan runs unattended, night by night, and resumes where it stopped:
 
