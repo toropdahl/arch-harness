@@ -6,6 +6,7 @@
 Per-task means over three trials, a bootstrap interval over tasks and a
 sign-flip permutation test.
 """
+import json, random, statistics as st, sys
 from pathlib import Path
 R = Path(sys.argv[1])
 def cell(prefix, suffix):

@@ -5,8 +5,8 @@
 
 Costs and sizes, the frontier per padding level and price ratio, prompt peaks
 per role, failure classes, how episodes ended, empty messages, worker overflows,
-handoffs, report lengths, output-cap calls and call latency. Also writes the two
-tables the Results chapter inputs, frontier_price.tex and output_cap.tex.
+handoffs, report lengths, output-cap calls and call latency. Also writes two LaTeX
+tables, frontier_price.tex and output_cap.tex.
 """
 from __future__ import annotations
 
